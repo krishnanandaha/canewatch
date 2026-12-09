@@ -230,6 +230,7 @@ def camera_image(raw):
 def live_camera():
     from base64 import b64decode
     from contextlib import redirect_stdout
+    import numpy as np
     import torch
 
     with redirect_stdout(sys.stderr):
@@ -238,6 +239,7 @@ def live_camera():
         target_class = elephant_id(model)
         model.model.fuse(verbose=False)
         model.model.to(memory_format=torch.channels_last)
+        list(elephant_boxes(model, target_class, np.zeros((480, 640, 3), np.uint8), maximum=20))
     while line := sys.stdin.buffer.readline(524_289):
         if not line.endswith(b"\n"):
             return
@@ -386,12 +388,13 @@ def probe():
 def main():
     import torch
 
+    if sys.argv[1] == "--live":
+        torch.set_num_threads(min(2, os.cpu_count() or 1))
+        live_camera()
+        return
     torch.set_num_threads(min(3, os.cpu_count() or 1))
     if sys.argv[1] == "--probe":
         probe()
-        return
-    if sys.argv[1] == "--live":
-        live_camera()
         return
     request_path = Path(sys.argv[1]).resolve(strict=True)
     staged = Path(os.environ["SUGARCANE_DATA_ROOT"]).resolve(strict=True)

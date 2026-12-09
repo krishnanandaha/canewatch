@@ -10,6 +10,10 @@ The DroidCam follow-up used a simulated virtual-camera choice in Chromium. The b
 
 The window-sharing fallback used Chromium's actual application-window capture on an isolated Linux display. A window playing the elephant clip appeared in the preview, produced an elephant box and audible alert, and stopped sharing on request. Separate tests confirmed that choosing a full display or browser tab releases the track before monitoring and that canceling the picker returns to the start controls.
 
+The latency follow-up measured an 8.17-second cold first frame in the previous worker. With startup warm-up, the first real elephant JPEG in three fresh sessions took 281, 592 and 326 milliseconds through the local API. During application-window capture, successive requests were 389–414 milliseconds apart in the normal playback run. These timings were measured in Cloud and exclude network latency from the user's device.
+
+Chromium rendered one three-pulse alarm for the window-shared elephant clip. With the browser's audio context deliberately suspended after sharing, the alert appeared with no audio and **Test sound** played the pending alarm once after playback was re-enabled. Both runs measured the browser's audio output.
+
 ## Five-label preview
 
 The refit reused the original image embeddings and the byte-identical 80/20 split of 1,849 training photos and 462 test photos. The model head was reproducible. The five score thresholds were selected from three training folds before evaluating the held-out photos.

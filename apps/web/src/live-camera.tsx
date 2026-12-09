@@ -5,10 +5,11 @@ import type { Health, LiveFrame } from '../../../packages/contracts/index'
 
 const cameraPath = '/intrusion/live'
 const endpoint = '/api/v1' + cameraPath
+const sampleInterval = 375
 type Source = 'camera' | 'window'
 type Run = {
   controller: AbortController; stream?: MediaStream; id?: string; timer?: number; animation?: number;
-  wakeLock?: WakeLockSentinel; lastAlert?: string;
+  wakeLock?: WakeLockSentinel; lastAlert?: string; alarmPending?: boolean;
 }
 type Props = {
   ready?: Health['models']['intrusion']; healthError?: string;
@@ -19,15 +20,17 @@ function ring(audio: AudioContext) {
   const now = audio.currentTime
   const tone = audio.createOscillator()
   const gain = audio.createGain()
-  tone.frequency.value = 880
+  tone.type = 'triangle'
   tone.connect(gain).connect(audio.destination)
-  for (const pause of [0, .26, .52]) {
+  for (const [index, pause] of [0, .45, .9].entries()) {
+    tone.frequency.setValueAtTime(index === 1 ? 1200 : 880, now + pause)
     gain.gain.setValueAtTime(0, now + pause)
-    gain.gain.linearRampToValueAtTime(.2, now + pause + .02)
-    gain.gain.linearRampToValueAtTime(0, now + pause + .16)
+    gain.gain.linearRampToValueAtTime(.65, now + pause + .025)
+    gain.gain.setValueAtTime(.65, now + pause + .25)
+    gain.gain.linearRampToValueAtTime(0, now + pause + .33)
   }
   tone.start(now)
-  tone.stop(now + .7)
+  tone.stop(now + 1.3)
 }
 
 function endSession(id: string) {
@@ -121,14 +124,33 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     }
   }, [stop, release, refreshCameras])
 
+  function playPendingAlarm() {
+    const current = run.current
+    const context = audio.current
+    if (!current?.alarmPending || context?.state !== 'running') return false
+    ring(context)
+    current.alarmPending = false
+    setSoundHelp('')
+    return true
+  }
+
   async function enableSound(test = false) {
+    const recovering = test && run.current?.alarmPending
+    const soundMessage = () => run.current?.alarmPending
+      ? 'Elephant detected. Tap Test sound to play the pending alarm.'
+      : 'Tap Test sound to enable the audible alert.'
     try {
-      audio.current ??= new AudioContext()
-      await audio.current.resume()
-      if (test) ring(audio.current)
+      const context = audio.current ??= new AudioContext()
+      if (context.state !== 'running') {
+        setSoundHelp(soundMessage())
+        await context.resume()
+      }
+      if (audio.current !== context || context.state !== 'running') return
+      const played = playPendingAlarm()
+      if (test && !played && !recovering) ring(context)
       setSoundHelp('')
     } catch {
-      setSoundHelp('Sound is unavailable. Check your browser audio settings and try Test sound.')
+      setSoundHelp(soundMessage())
     }
   }
 
@@ -184,6 +206,8 @@ export function LiveCamera({ ready, healthError, request }: Props) {
       camera.srcObject = stream
       await camera.play()
       if (run.current !== current) return
+      // The window-sharing picker can interrupt browser audio while it is open.
+      void enableSound()
       let lastTime = -1
       const draw = () => {
         if (run.current !== current) return
@@ -214,6 +238,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
       let greenFrames = 0
       const sample = async () => {
         if (run.current !== current) return
+        const started = performance.now()
         try {
           if (document.hidden || lastTime < 0 || camera.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
           colors.drawImage(canvas, 0, 0, probe.width, probe.height)
@@ -240,15 +265,18 @@ export function LiveCamera({ ready, healthError, request }: Props) {
           setState('monitoring')
           if (detected.alert && detected.alert.id !== current.lastAlert) {
             current.lastAlert = detected.alert.id
-            if (audio.current?.state === 'running') ring(audio.current)
-            else setSoundHelp('Tap Test sound to enable the audible alert.')
+            current.alarmPending = true
+            if (!playPendingAlarm()) void enableSound()
           }
         } catch (cause) {
           if (run.current !== current) return
           if (++failures >= 3) { stop(); setError(cameraError(cause, source)) }
           else { setState('reconnecting'); setFrame(undefined) }
         } finally {
-          if (run.current === current) current.timer = window.setTimeout(() => { void sample() }, 650)
+          if (run.current === current) {
+            const delay = Math.max(60, sampleInterval - (performance.now() - started))
+            current.timer = window.setTimeout(() => { void sample() }, delay)
+          }
         }
       }
       void sample()

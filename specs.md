@@ -1,6 +1,6 @@
 # Smart Sugarcane Monitoring System — implementation specification
 
-**Status:** MVP implementation specification, revision 0.8. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.\
+**Status:** MVP implementation specification, revision 0.9. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.\
 **Canonical repository location:** `/specs.md` at the repository root.
 
 ## 1. Instructions for every implementation session
@@ -91,8 +91,8 @@ The files are reference material from the earlier measurement-based proposal. Th
 ### Live elephant monitoring
 
 - Request camera permission on the device displaying the preview. Prefer the phone's rear camera. The browser shows its direct media stream with normalized elephant boxes from sampled frames. On a desktop, an explicitly shared DroidCam window can provide the video stream when its virtual webcam feed fails.
-- Send bounded JPEG samples one at a time to a local worker that keeps the pinned YOLO11s detector loaded during the camera session. Use model-defined NMS and a provisional confidence floor of 0.50.
-- On the first positive frame, show **Elephant detected**, play a sound and save a timestamped alert. After five seconds of sampled frames without an elephant, re-arm for the next sighting. Stop or an expired session releases the inference worker. Frames are held in memory during inference.
+- Send bounded JPEG samples one at a time with a target spacing of 375 milliseconds between requests. The local worker warms the pinned YOLO11s detector on startup and can reuse it across camera sessions. Use model-defined NMS and a provisional confidence floor of 0.50.
+- On the first positive frame, show **Elephant detected**, play a sound and save a timestamped alert. After five seconds of sampled frames without an elephant, re-arm for the next sighting. Stop or an expired session releases the camera connection. If the browser blocks audio, retain the pending alarm so the user can play it through Test sound. Frames are held in memory during inference.
 - Existing recorded-video job results and alerts remain available in history.
 
 ### Shared OpenCV plant detection
@@ -287,3 +287,4 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 - **0.6** — Approved Rust, Yellow Leaf and Mosaic in the dataset-tuned preview and retained the existing 80/20 split in §8.
 - **0.7** — Replaced new elephant video uploads with phone-camera monitoring, audible alarms and live alerts. Retained the recorded-video archive. Updated §§2–10.
 - **0.8** — Added an explicit DroidCam window-sharing fallback for virtual webcam preview failures in §5.
+- **0.9** — Warmed live inference, reduced sampling delay and preserved alarms when the browser blocks audio. Updated §5.

@@ -12,7 +12,7 @@ import { Alerts, Assets, Jobs, Results, alertDto, connectDatabase, transaction, 
 import { enabledDiseaseLabels, modelReadiness, probeModels, startRunner, stopRunner } from './runner.js'
 import { assetPath, classifyFile, initStorage, promote, staging } from './storage.js'
 import { ApiError } from './errors.js'
-import { liveCamera, stopLiveCamera } from './live-camera.js'
+import { liveCamera, prewarmLiveCamera, stopLiveCamera } from './live-camera.js'
 
 const app = express()
 const api = express.Router()
@@ -304,7 +304,7 @@ async function initialize() {
   try {
     await initStorage()
     storageReady = true
-    void probeModels()
+    void probeModels().then(() => { if (!closed) prewarmLiveCamera() })
   } catch { console.error('Local storage could not be initialized') }
   while (!closed) {
     try {
