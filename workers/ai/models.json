@@ -1,0 +1,27 @@
+{
+  "plant": {
+    "repo": "Dila9812/sugarcane-leaf-detector",
+    "revision": "2de7a11800248ed1ebd48a170e28596a5380909f",
+    "license": "Apache-2.0",
+    "files": {"best.pt": "9002b01d4f7b7ff5600dfabf77c50e3d568c9381cee7c6678fde98eb98a74e83"},
+    "confidence": 0.45,
+    "minSide": 24,
+    "cropPadding": 0.05
+  },
+  "elephant": {
+    "repo": "Ultralytics/YOLO11",
+    "revision": "8b8ac7d1fae7468f85dbf89670dd66f41f485aab",
+    "license": "AGPL-3.0",
+    "files": {"yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5"},
+    "confidence": 0.5,
+    "iou": 0.7
+  },
+  "disease": {
+    "repo": "ixrbhii/sugarcane-disease-convnext",
+    "revision": "703201bd0025297c27dab8d7ffeaa40167cb34a4",
+    "license": "CC-BY-4.0",
+    "files": {"model.safetensors": "d1a79fb8d84f4e079d428040abf7ef184ef91d88f9c1f8d87b564045bba2a7fc", "config.json": "git:a51afe3e9652f95d374d0e3c796156e0fe407227"},
+    "classOrder": ["Banded Chlorosis", "Brown Rust", "Brown Spot", "Dried Leaves", "Grassy Shoot", "Healthy", "Pokkah Boeng", "Sett Rot", "Smut", "Yellow Leaf", "Mosaic Virus"],
+    "thresholds": {"healthy": 0.65, "smut": 0.65, "yellow_leaf_disease": 0.65}
+  }
+}

@@ -1,0 +1,53 @@
+# CaneWatch
+
+A single-user sugarcane monitoring app. Upload a leaf photo to locate the region and run the pinned classifier, review elephant boxes and alerts from recorded footage, or compare dated crop photos. MongoDB stores jobs and results. Uploaded files and generated media stay under the local data directory.
+
+## Run locally
+
+Use Node.js 22.12 or later, Python 3.12, uv, and Docker Compose. The AI setup below uses CPU builds on Linux.
+
+```sh
+npm ci
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python --index https://download.pytorch.org/whl/cpu torch==2.8.0+cpu torchvision==0.23.0+cpu
+uv pip install --python .venv/bin/python -r workers/ai/requirements.txt
+.venv/bin/python workers/ai/setup_models.py
+docker compose up -d --wait
+npm run build
+npm start
+```
+
+Open `http://127.0.0.1:3000/`. For frontend development, run `npm run dev` alongside the API and open the URL Vite prints. Production builds serve the UI and API on the same origin. The API and MongoDB bind to loopback by default. The authenticated Codex Cloud preview uses `API_HOST=0.0.0.0` and port 3000.
+
+| Setting | Default / purpose |
+| --- | --- |
+| `API_HOST`, `API_PORT` | `127.0.0.1`, `3000` |
+| `MONGODB_URI` | `mongodb://127.0.0.1:27017/sugarcane?replicaSet=rs0` |
+| `DATA_ROOT` | `.data` beneath the checkout. Keep it and the MongoDB volume for persistent records. |
+| `AI_PYTHON_BIN` | `.venv/bin/python` |
+| `PHOTO_TIMEOUT_MS`, `VIDEO_TIMEOUT_MS` | 60,000 ms and 1,200,000 ms |
+| `ENABLED_DISEASE_LABELS` | Empty in this build. Set a comma-separated subset of `healthy,smut,yellow_leaf_disease` after independent evaluation supports the labels and thresholds. |
+
+Photo uploads accept JPEG and PNG up to 10 MiB and 20 decoded megapixels. Video uploads accept MP4 up to 100 MiB, 5 minutes and a frame area of 1920×1080. A single job runs at a time, with up to three attempts for retryable failures. Acknowledged alerts remain in history. Deleting an analysis removes its media and linked alert.
+
+`GET /api/v1/health` reports local infrastructure and per-workflow readiness. If a checkpoint is missing, run model setup and restart the process. Previous results remain accessible. The worker loads local artifacts only. It writes H.264 video with source presentation timestamps and uses OpenCV for frame annotation, photo normalization and region geometry. PyAV decodes and encodes video to retain variable frame timing.
+
+## Model evaluation
+
+Use `workers/ai/models.json` for revisions, expected checksums, thresholds and class order. The setup script checks published SHA-256 for weights and the published Git blob hash for the small classifier configuration file. The plant detector checkpoint returns `diseased` and `healthy` region classes. The pipeline uses the boxes for localization and uses the ConvNeXt classifier for a disease result.
+
+Prepare a CSV of trusted labeled JPEG or PNG files with `path,label,group`. Paths are relative to the CSV. Use `healthy`, `smut`, `yellow_leaf_disease`, `out_of_scope` or `unsuitable` for labels. Group by collection source, farm or plant when building independent subsets.
+
+```sh
+.venv/bin/python workers/ai/evaluate.py work/evaluation.csv > work/photo-evaluation.json
+```
+
+The report excludes exact duplicates within the manifest. It reports the confusion matrix, per-label metrics, abstention, false healthy calls and latency. Use a source-disjoint held-out set for release checks. The pilot checks and coverage gaps are recorded in [validation.md](validation.md).
+
+## Attribution
+
+- [YOLO11s, Ultralytics](https://huggingface.co/Ultralytics/YOLO11/tree/8b8ac7d1fae7468f85dbf89670dd66f41f485aab), AGPL-3.0
+- [Sugarcane leaf detector, Dila9812](https://huggingface.co/Dila9812/sugarcane-leaf-detector/tree/2de7a11800248ed1ebd48a170e28596a5380909f), Apache-2.0
+- [Multi-crop disease models, IXR (agritechixr)](https://huggingface.co/ixrbhii/sugarcane-disease-convnext/tree/703201bd0025297c27dab8d7ffeaa40167cb34a4), CC BY 4.0. Training sources include [LeafNet](https://huggingface.co/datasets/enalis/LeafNet) and IXR field photos.
+- [Sugarcane field on Kauai Island, Sherwin John Carlquist via DPLA and Wikimedia Commons](https://commons.wikimedia.org/wiki/File:(Saccharum_officinarum_field_on_Kauai_Island,_United_States)_-_DPLA_-_3b2ad5af4dfdde3f7da1ea069c46590e.jpg), CC BY 4.0. The dashboard crops the original photograph and places a gradient over it.
+- Disease guidance draws on the TNAU Agritech Portal pages for [Smut](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d2.html) and [Yellow Leaf Disease](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d1.html).

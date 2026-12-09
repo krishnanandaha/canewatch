@@ -1,0 +1,45 @@
+# MVP validation and handoff
+
+## Verified in Codex Cloud
+
+- The pinned local model artifacts passed checksum verification. YOLO11s reports COCO class 20 as elephant. The localized subject checkpoint reports classes 0 and 1 as diseased and healthy. ConvNeXt loaded all 11 classes in the pinned order.
+- A real three-second excerpt from the supplied `Elephant_ANP.mp4` produced a boxed H.264 result and exactly one alert. The first detection was at the start of the clip. A separate real clip of grazing cattle produced no alert. Browser playback, seeking and HTTP byte ranges passed. A variable-frame-rate derivative kept all eight input presentation timestamps in the annotated output.
+- A user-provided sugarcane photo produced a normalized image, a region overlay and an inconclusive disease result. Two real photos submitted as test observations for one field appeared side by side with their dates and overlays. The comparison date filter and subject-group isolation passed.
+- Headless Chromium verified the upload forms, keyboard submission, result pages, comparison, alert acknowledgement and a 390 px viewport. Physical device camera capture remains unverified.
+- The app retained analyses and alert acknowledgement after restart. The API passed concurrent upload idempotency, conflicting replay, corrupt media rejection, cursor binding, expired lease recovery, retry and deletion of the test job's media.
+
+## Photo pilot
+
+The supplied archive contained 2,521 images in five folders. Healthy had 522, RedRot 518, Rust 514, Yellow 505 and Mosaic 462. The photo pilot selected 14 per folder using a fixed random seed and added the licensed external Smut photo below. The archive did not supply farm or collection identifiers, so overlap with model training data and source independence are unknown. The Yellow folder was probed as a candidate for Yellow Leaf Disease. Its folder name alone does not establish that diagnosis.
+
+| Expected result | Photos | Correct named or healthy results | Abstained |
+| --- | ---: | ---: | ---: |
+| Healthy | 14 | 0 | 14 |
+| Yellow Leaf Disease candidate | 14 | 0 | 14 |
+| Smut | 1 | 0 | 1 |
+| Other conditions | 42 | — | 40 |
+
+The remaining two photos were labeled Mosaic in the archive, and the pipeline called both Yellow Leaf Disease at the provisional threshold. The pipeline localized 67 of 71 photos. It abstained on 69 of 71 and surfaced zero false Healthy calls. There were no exact duplicate files in the sample, and median per-image processing time was 2.7 seconds in the evaluation process on the Cloud CPU. Healthy, Smut and Yellow Leaf Disease labels remain disabled in the private preview. Red Rot is outside the selected classifier's supported label set. Validation on an independent set with reviewed labels, plant boxes, source groups and distant elephants remains open.
+
+## Fixture provenance
+
+- Label pilot and crop comparison used private images from the supplied Sugarcane Leaf Disease Dataset archive. The test field and its two capture dates were entered for comparison testing.
+- Positive video used an excerpt from the supplied Elephant archive. The negative excerpt came from [Do Bells Affect Behaviour and Heart Rate Variability in Grazing Dairy Cows?](https://commons.wikimedia.org/wiki/File:Do-Bells-Affect-Behaviour-and-Heart-Rate-Variability-in-Grazing-Dairy-Cows-pone.0131632.s006.ogv), Johns, Patt and Hillmann, CC BY 4.0.
+- The external Smut photograph was [Sugar cane smut](https://commons.wikimedia.org/wiki/File:Sugar_cane_smut.jpg), William M. Brown Jr., Bugwood, CC BY 3.0 US.
+- The Manzano ZIP contained soil measurement CSVs. Its records were not inputs to any model.
+
+## Commands run
+
+```sh
+docker compose up -d --wait
+.venv/bin/python workers/ai/setup_models.py
+.venv/bin/python workers/ai/worker.py --probe
+.venv/bin/python workers/ai/evaluate.py work/fixtures/evaluation.csv
+npm run build
+API_HOST=0.0.0.0 npm start
+node work/smoke.mjs
+node work/edge-checks.mjs
+node work/restart-checks.mjs
+```
+
+The last three commands used session-local verification scripts and private fixtures under `work/`. The setup, probe and evaluation commands are available in the checkout. Model weights, input archives, uploads and generated artifacts are ignored by Git.
