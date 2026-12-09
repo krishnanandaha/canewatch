@@ -16,6 +16,11 @@ const paths = {
   crop: { name: 'Crop monitoring', short: 'Crop photos', action: 'Add a crop photo', icon: Sprout, style: 'lime',
     text: 'Save dated plant photos and compare the same field or plant over time.' },
 }
+const workflowImages = {
+  disease: '/sugarcane-leaf.webp',
+  intrusion: '/elephant-field.webp',
+  crop: '/sugarcane-field.jpg',
+}
 const statusText = { queued: 'Queued', running: 'Analyzing', succeeded: 'Complete', failed: 'Failed', deleting: 'Deleting' }
 const reasons: Record<string, string> = {
   NO_PLANT_DETECTED: 'We couldn’t locate a usable sugarcane leaf. Move closer and photograph one leaf in good light.',
@@ -119,10 +124,13 @@ function Home() {
   return <>
     <section className="hero" aria-labelledby="hero-title">
       <div className="hero-content">
-        <span className="hero-kicker"><Sprout size={16} /> Sugarcane monitoring</span>
-        <h1 id="hero-title">A closer look<br />at your crops.</h1>
-        <p>Check a leaf, watch for elephants live, and follow changes in your fields.</p>
-        <Link className="button hero-button" to="/disease">Check a leaf <ArrowRight size={18} /></Link>
+        <span className="hero-kicker"><Sprout size={17} aria-hidden="true" /> Sugarcane monitoring</span>
+        <h1 id="hero-title">A closer look at<br /><span>your sugarcane.</span></h1>
+        <p>Check a leaf for disease, watch for elephants live, and track changes in your fields.</p>
+        <div className="hero-actions">
+          <Link className="button primary" to="/disease">Check a leaf <ArrowRight size={17} /></Link>
+          <Link className="button secondary" to="/intrusion"><Video size={17} aria-hidden="true" /> Open live camera</Link>
+        </div>
       </div>
     </section>
     <section className="section" aria-labelledby="analysis-title">
@@ -130,9 +138,12 @@ function Home() {
       <div className="workflow-grid">{kinds.map(kind => {
         const item = paths[kind]
         return <Link className="workflow-card" key={kind} to={'/' + kind}>
-          <span className={'icon-tile ' + item.style}><item.icon size={23} /></span>
-          <h3>{item.name}</h3><p>{item.text}</p>
-          <span className="card-action">{item.action}<ArrowRight size={17} /></span>
+          <img className="workflow-image" src={workflowImages[kind]} alt="" />
+          <div className="workflow-content">
+            <span className={'icon-tile ' + item.style}><item.icon size={21} aria-hidden="true" /></span>
+            <h3>{item.name}</h3><p>{item.text}</p>
+            <span className="card-action">{item.action}<ArrowRight size={17} /></span>
+          </div>
         </Link>
       })}</div>
     </section>
@@ -521,7 +532,9 @@ function App() {
         <Route path="*" element={<Heading title="Page unavailable"><Link to="/" className="text-link">Return to the dashboard</Link></Heading>} />
       </Routes>
     </main>
-    <footer className="site-footer"><span><Leaf size={15} /> CaneWatch</span><span>Smart sugarcane monitoring</span></footer>
+    <footer className="footer-band">
+      <div className="site-footer"><span><Leaf size={18} aria-hidden="true" /> CaneWatch</span><span>Smart sugarcane monitoring</span></div>
+    </footer>
   </>
 }
 
