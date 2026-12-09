@@ -37,7 +37,7 @@ Photo uploads accept JPEG and PNG up to 10 MiB and 20 decoded megapixels. A sing
 
 Open **Live camera** on your phone over the HTTPS preview. Tap **Start monitoring**, allow camera access and use **Test sound** to check the phone's media volume. The page shows the feed, outlines detected elephants and plays one alarm per sighting. Keep the page open while monitoring. **Stop monitoring** releases the camera.
 
-On a computer using DroidCam, choose **DroidCam** under **Camera source** before starting. If the list only shows **Automatic**, grant camera access once, stop monitoring, and check the list again. The preview and detector use the same camera frames. Sustained solid-green frames stop monitoring and show a camera-source message.
+On a computer using DroidCam, choose **DroidCam** under **Camera source** before starting. If the browser shows green while the DroidCam app has a picture, use **Share DroidCam window**. In the browser's **Window** tab, select the DroidCam app and click **Share**. Keep DroidCam open and unminimized. Window sharing captures video frames. Elephant alarms still play through the browser.
 
 One active camera sends JPEG samples of up to 384 KiB and 640 pixels per side. The local YOLO worker stays loaded for the session. A five-second observed clear period re-arms the alarm, and 45 seconds of inactivity ends the session. Live frames are processed in memory. Saved alerts store timestamps and a detector revision.
 

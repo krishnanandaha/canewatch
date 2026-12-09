@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, Camera, Square, Volume2 } from 'lucide-react'
+import { Bell, Camera, Monitor, Square, Volume2 } from 'lucide-react'
 import type { Health, LiveFrame } from '../../../packages/contracts/index'
 
 const cameraPath = '/intrusion/live'
 const endpoint = '/api/v1' + cameraPath
+type Source = 'camera' | 'window'
 type Run = {
   controller: AbortController; stream?: MediaStream; id?: string; timer?: number; animation?: number;
   wakeLock?: WakeLockSentinel; lastAlert?: string;
@@ -33,8 +34,12 @@ function endSession(id: string) {
   void fetch(endpoint + '/' + id, { method: 'DELETE', keepalive: true }).catch(() => {})
 }
 
-function cameraError(error: unknown) {
+function cameraError(error: unknown, source: Source) {
   const name = error instanceof Error ? error.name : ''
+  if (source === 'window') {
+    if (name === 'NotAllowedError' || name === 'AbortError') return 'DroidCam window sharing was canceled or blocked. Try Share DroidCam window again.'
+    if (name === 'NotReadableError') return 'The shared window could not be read. Open the DroidCam preview and try sharing again.'
+  }
   if (name === 'NotAllowedError') return 'Allow camera access in your browser, then start monitoring again.'
   if (name === 'NotFoundError') return 'Connect a camera or open this page on your phone.'
   if (name === 'OverconstrainedError') return 'This camera is unavailable. Choose another camera and try again.'
@@ -69,6 +74,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
   const [cameras, setCameras] = useState<MediaDeviceInfo[]>([])
   const [deviceId, setDeviceId] = useState('')
   const [cameraName, setCameraName] = useState('')
+  const canShareWindow = typeof navigator.mediaDevices?.getDisplayMedia === 'function'
 
   const refreshCameras = useCallback(async () => {
     try {
@@ -126,10 +132,12 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     }
   }
 
-  async function start() {
+  async function start(source: Source) {
     if (run.current || !ready?.ready) return
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Open this page over HTTPS in a browser with camera access.')
+    const media = navigator.mediaDevices
+    if (source === 'window' ? !media?.getDisplayMedia : !media?.getUserMedia) {
+      setError(source === 'window' ? 'Open this page in a desktop browser that supports window sharing.' :
+        'Open this page over HTTPS in a browser with camera access.')
       return
     }
     const current: Run = { controller: new AbortController() }
@@ -138,19 +146,33 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     setState('connecting')
     void enableSound()
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } },
-        audio: false,
-      })
+      const windowOptions: DisplayMediaStreamOptions & { monitorTypeSurfaces: 'exclude'; selfBrowserSurface: 'exclude' } = {
+        video: { displaySurface: 'window' }, audio: false, monitorTypeSurfaces: 'exclude', selfBrowserSurface: 'exclude',
+      }
+      const stream = source === 'window'
+        ? await media.getDisplayMedia(windowOptions)
+        : await media.getUserMedia({
+          video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } },
+          audio: false,
+        })
       if (run.current !== current) {
         stream.getTracks().forEach(track => track.stop())
         return
       }
       current.stream = stream
       const track = stream.getVideoTracks()[0]
-      const label = track?.label || 'The camera'
-      setCameraName(track?.label ?? '')
-      void refreshCameras()
+      if (source === 'window' && track?.getSettings().displaySurface !== 'window') {
+        throw new Error('Choose the DroidCam application in the browser’s Window tab, then share it.')
+      }
+      const label = source === 'window' ? 'The shared window' : track?.label || 'The camera'
+      setCameraName(source === 'window' ? 'shared window' : track?.label ?? '')
+      if (source === 'camera') void refreshCameras()
+      track?.addEventListener('ended', () => {
+        if (run.current !== current) return
+        stop()
+        setError(source === 'window' ? 'Window sharing stopped. Share the DroidCam window again to resume monitoring.' :
+          'The camera stopped. Reconnect it to resume monitoring.')
+      }, { once: true })
       const camera = video.current!
       const canvas = preview.current!
       const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
@@ -184,9 +206,6 @@ export function LiveCamera({ ready, healthError, request }: Props) {
       const { id } = await request<{ id: string }>(cameraPath, { method: 'POST' })
       if (run.current !== current) { endSession(id); return }
       current.id = id
-      track?.addEventListener('ended', () => {
-        if (run.current === current) { stop(); setError('The camera stopped. Reconnect it to resume monitoring.') }
-      }, { once: true })
       void navigator.wakeLock?.request('screen').then(lock => {
         if (run.current === current) current.wakeLock = lock
         else void lock.release()
@@ -201,7 +220,10 @@ export function LiveCamera({ ready, healthError, request }: Props) {
           if (isSolidGreen(colors.getImageData(0, 0, probe.width, probe.height).data)) {
             if (++greenFrames >= 3) {
               stop()
-              setError(label + ' is sending solid-green frames to the browser. Reconnect the camera or choose another source, then start again.')
+              const retry = source === 'camera' && canShareWindow
+                ? 'If DroidCam shows the picture, select Share DroidCam window.'
+                : 'Check the live picture at the source, then start again.'
+              setError(label + ' is sending solid-green frames to the browser. ' + retry)
             }
             return
           }
@@ -223,7 +245,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
           }
         } catch (cause) {
           if (run.current !== current) return
-          if (++failures >= 3) { stop(); setError(cameraError(cause)) }
+          if (++failures >= 3) { stop(); setError(cameraError(cause, source)) }
           else { setState('reconnecting'); setFrame(undefined) }
         } finally {
           if (run.current === current) current.timer = window.setTimeout(() => { void sample() }, 650)
@@ -233,7 +255,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     } catch (cause) {
       if (run.current !== current) return
       stop()
-      setError(cameraError(cause))
+      setError(cameraError(cause, source))
     }
   }
 
@@ -246,10 +268,12 @@ export function LiveCamera({ ready, healthError, request }: Props) {
         </select>
       </label>
       {state === 'off'
-        ? <button className="button primary" type="button" onClick={() => void start()} disabled={!ready?.ready}><Camera size={17} /> Start monitoring</button>
+        ? <button className="button primary" type="button" onClick={() => void start('camera')} disabled={!ready?.ready}><Camera size={17} /> Start monitoring</button>
         : <button className="button secondary" type="button" onClick={stop}><Square size={16} /> Stop monitoring</button>}
+      {canShareWindow && <button className="button secondary" type="button" onClick={() => void start('window')}
+        disabled={!ready?.ready || state !== 'off'}><Monitor size={17} /> Share DroidCam window</button>}
       <button className="button secondary" type="button" onClick={() => void enableSound(true)}><Volume2 size={17} /> Test sound</button>
-      <p className="live-status" role="status">{state === 'connecting' ? 'Connecting camera…' :
+      <p className="live-status" role="status">{state === 'connecting' ? 'Connecting source…' :
         state === 'monitoring' ? 'Monitoring live' : state === 'reconnecting' ? 'Reconnecting…' : ready?.ready ? 'Camera off' : ready?.message ?? 'Checking camera service…'}</p>
     </div>
     {cameraName && <p className="live-source">Using {cameraName}</p>}
