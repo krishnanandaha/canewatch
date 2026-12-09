@@ -254,7 +254,7 @@ function CameraPage() {
   const health = useResource<Health>('/health', 5000)
   return <>
     <Link className="text-link back" to="/"><ArrowLeft size={16} /> Dashboard</Link>
-    <Heading title="Live elephant detection">Open this page on your phone and allow camera access to start monitoring.</Heading>
+    <Heading title="Live elephant detection">Use your phone camera or choose a camera connected to this browser.</Heading>
     <LiveCamera ready={health.data?.models.intrusion} healthError={health.error} request={request} />
   </>
 }

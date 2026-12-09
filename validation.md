@@ -6,6 +6,8 @@ Headless Chromium used the supplied elephant clip and the licensed cattle clip a
 
 API integration checks verified JPEG limits, duplicate suppression, alert re-arming, one active session, alert persistence and explicit session closure. The deployed private preview passed a negative camera smoke test. The recorded upload endpoint returned 404, and the existing elephant alert and its archived job link remained accessible.
 
+The DroidCam follow-up used a simulated virtual-camera choice in Chromium. The browser selected the requested device ID, drew both real clips in the canvas preview and played the elephant alarm. A solid-green test stream stopped monitoring and sent zero detection frames. The physical DroidCam connection remains unverified.
+
 ## Five-label preview
 
 The refit reused the original image embeddings and the byte-identical 80/20 split of 1,849 training photos and 462 test photos. The model head was reproducible. The five score thresholds were selected from three training folds before evaluating the held-out photos.

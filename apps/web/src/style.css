@@ -177,7 +177,11 @@ video { width: 100%; background: #172620; border-radius: 12px; display: block; }
 .camera-stage { display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #182c22; color: #e6efe8; }
 .camera-idle { display: grid; place-items: center; gap: 12px; text-align: center; min-height: clamp(200px, 34vw, 340px); padding: 20px; }
 .camera-feed { position: relative; width: min(100%, calc(66svh * var(--camera-ratio)), calc(620px * var(--camera-ratio))); aspect-ratio: var(--camera-ratio); }
-.camera-feed video { width: 100%; height: 100%; display: block; object-fit: fill; border-radius: 0; }
+.camera-source { position: absolute; width: 100%; height: 100%; inset: 0; pointer-events: none; }
+.camera-preview { position: relative; display: block; width: 100%; height: 100%; background: #182c22; }
+.camera-picker { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: .9rem; }
+.camera-picker select { max-width: min(46vw, 300px); padding: 7px; border: 1px solid #d4e1d5; border-radius: 7px; background: white; color: inherit; }
+.live-source { margin-bottom: 10px; color: var(--muted); font-size: .9rem; }
 .camera-box { position: absolute; border: 3px solid #f5cb51; box-shadow: 0 0 0 1px #302d18; pointer-events: none; }
 .camera-box span { position: absolute; background: #f5cb51; color: #282411; padding: 2px 6px; font-size: .72rem; font-weight: 700; }
 .live-warning { display: flex; gap: 12px; align-items: center; padding: 12px 14px; margin-bottom: 12px; border-radius: 10px; background: #fdf0d7; color: #653710; }

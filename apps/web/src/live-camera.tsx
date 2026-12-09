@@ -6,7 +6,7 @@ import type { Health, LiveFrame } from '../../../packages/contracts/index'
 const cameraPath = '/intrusion/live'
 const endpoint = '/api/v1' + cameraPath
 type Run = {
-  controller: AbortController; stream?: MediaStream; id?: string; timer?: number;
+  controller: AbortController; stream?: MediaStream; id?: string; timer?: number; animation?: number;
   wakeLock?: WakeLockSentinel; lastAlert?: string;
 }
 type Props = {
@@ -37,12 +37,27 @@ function cameraError(error: unknown) {
   const name = error instanceof Error ? error.name : ''
   if (name === 'NotAllowedError') return 'Allow camera access in your browser, then start monitoring again.'
   if (name === 'NotFoundError') return 'Connect a camera or open this page on your phone.'
-  if (name === 'NotReadableError') return 'The camera is in use or unavailable. Close other camera apps and try again.'
+  if (name === 'OverconstrainedError') return 'This camera is unavailable. Choose another camera and try again.'
+  if (name === 'NotReadableError') return 'Check that the camera is connected and close other browser tabs using it.'
   return error instanceof Error ? error.message : 'Camera monitoring stopped. Try again.'
+}
+
+function isSolidGreen(pixels: Uint8ClampedArray) {
+  let green = 0
+  let min = 255
+  let max = 0
+  for (let i = 0; i < pixels.length; i += 4) {
+    const value = pixels[i + 1]
+    if (value >= 100 && value - pixels[i] >= 70 && value - pixels[i + 2] >= 70) green++
+    min = Math.min(min, value)
+    max = Math.max(max, value)
+  }
+  return green / (pixels.length / 4) >= .98 && max - min <= 20
 }
 
 export function LiveCamera({ ready, healthError, request }: Props) {
   const video = useRef<HTMLVideoElement>(null)
+  const preview = useRef<HTMLCanvasElement>(null)
   const run = useRef<Run | null>(null)
   const audio = useRef<AudioContext | null>(null)
   const [state, setState] = useState<'off' | 'connecting' | 'monitoring' | 'reconnecting'>('off')
@@ -51,6 +66,19 @@ export function LiveCamera({ ready, healthError, request }: Props) {
   const [error, setError] = useState('')
   const [soundHelp, setSoundHelp] = useState('')
   const [showFeed, setShowFeed] = useState(false)
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([])
+  const [deviceId, setDeviceId] = useState('')
+  const [cameraName, setCameraName] = useState('')
+
+  const refreshCameras = useCallback(async () => {
+    try {
+      const devices = await navigator.mediaDevices?.enumerateDevices()
+      if (!devices) return
+      const available = devices.filter(device => device.kind === 'videoinput' && device.deviceId)
+      setCameras(available)
+      setDeviceId(id => available.some(device => device.deviceId === id) ? id : '')
+    } catch { /* Camera permission may be required to list devices. */ }
+  }, [])
 
   const release = useCallback(() => {
     const current = run.current
@@ -58,6 +86,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     run.current = null
     current.controller.abort()
     clearTimeout(current.timer)
+    if (current.animation !== undefined) cancelAnimationFrame(current.animation)
     current.stream?.getTracks().forEach(track => track.stop())
     void current.wakeLock?.release().catch(() => {})
     if (video.current) video.current.srcObject = null
@@ -68,18 +97,23 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     release()
     setFrame(undefined)
     setShowFeed(false)
+    setCameraName('')
     setState('off')
   }, [release])
 
   useEffect(() => {
+    void refreshCameras()
+    const media = navigator.mediaDevices
+    media?.addEventListener('devicechange', refreshCameras)
     window.addEventListener('pagehide', stop)
     return () => {
+      media?.removeEventListener('devicechange', refreshCameras)
       window.removeEventListener('pagehide', stop)
       release()
       void audio.current?.close().catch(() => {})
       audio.current = null
     }
-  }, [stop, release])
+  }, [stop, release, refreshCameras])
 
   async function enableSound(test = false) {
     try {
@@ -105,7 +139,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     void enableSound()
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 720 }, height: { ideal: 480 } },
+        video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } },
         audio: false,
       })
       if (run.current !== current) {
@@ -113,33 +147,65 @@ export function LiveCamera({ ready, healthError, request }: Props) {
         return
       }
       current.stream = stream
+      const track = stream.getVideoTracks()[0]
+      const label = track?.label || 'The camera'
+      setCameraName(track?.label ?? '')
+      void refreshCameras()
       const camera = video.current!
+      const canvas = preview.current!
+      const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true })
+      const probe = document.createElement('canvas')
+      probe.width = probe.height = 16
+      const colors = probe.getContext('2d', { willReadFrequently: true })
+      if (!context || !colors) throw new Error('The browser could not display camera frames.')
       setShowFeed(true)
       camera.srcObject = stream
       await camera.play()
       if (run.current !== current) return
+      let lastTime = -1
+      const draw = () => {
+        if (run.current !== current) return
+        if (!document.hidden && camera.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+          camera.videoWidth && camera.videoHeight && camera.currentTime !== lastTime) {
+          const scale = Math.min(1, 640 / Math.max(camera.videoWidth, camera.videoHeight))
+          const width = Math.max(1, Math.round(camera.videoWidth * scale))
+          const height = Math.max(1, Math.round(camera.videoHeight * scale))
+          if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width
+            canvas.height = height
+            setAspect(width / height)
+          }
+          context.drawImage(camera, 0, 0, width, height)
+          lastTime = camera.currentTime
+        }
+        current.animation = requestAnimationFrame(draw)
+      }
+      draw()
       const { id } = await request<{ id: string }>(cameraPath, { method: 'POST' })
       if (run.current !== current) { endSession(id); return }
       current.id = id
-      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+      track?.addEventListener('ended', () => {
         if (run.current === current) { stop(); setError('The camera stopped. Reconnect it to resume monitoring.') }
       }, { once: true })
       void navigator.wakeLock?.request('screen').then(lock => {
         if (run.current === current) current.wakeLock = lock
         else void lock.release()
       }).catch(() => {})
-      const canvas = document.createElement('canvas')
-      const context = canvas.getContext('2d')
-      if (!context) throw new Error('The browser could not prepare camera frames.')
       let failures = 0
+      let greenFrames = 0
       const sample = async () => {
         if (run.current !== current) return
         try {
-          if (document.hidden || camera.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
-          const scale = Math.min(1, 640 / Math.max(camera.videoWidth, camera.videoHeight))
-          canvas.width = Math.max(1, Math.round(camera.videoWidth * scale))
-          canvas.height = Math.max(1, Math.round(camera.videoHeight * scale))
-          context.drawImage(camera, 0, 0, canvas.width, canvas.height)
+          if (document.hidden || lastTime < 0 || camera.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
+          colors.drawImage(canvas, 0, 0, probe.width, probe.height)
+          if (isSolidGreen(colors.getImageData(0, 0, probe.width, probe.height).data)) {
+            if (++greenFrames >= 3) {
+              stop()
+              setError(label + ' is sending solid-green frames to the browser. Reconnect the camera or choose another source, then start again.')
+            }
+            return
+          }
+          greenFrames = 0
           const jpeg = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', .78))
           if (run.current !== current) return
           if (!jpeg) throw new Error('The browser could not read a frame from the camera.')
@@ -173,6 +239,12 @@ export function LiveCamera({ ready, healthError, request }: Props) {
 
   return <section className="panel live-panel" aria-label="Elephant camera">
     <div className="live-controls">
+      <label className="camera-picker">Camera source
+        <select value={deviceId} onChange={event => setDeviceId(event.target.value)} disabled={state !== 'off'}>
+          <option value="">Automatic</option>
+          {cameras.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || 'Camera ' + (index + 1)}</option>)}
+        </select>
+      </label>
       {state === 'off'
         ? <button className="button primary" type="button" onClick={() => void start()} disabled={!ready?.ready}><Camera size={17} /> Start monitoring</button>
         : <button className="button secondary" type="button" onClick={stop}><Square size={16} /> Stop monitoring</button>}
@@ -180,6 +252,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
       <p className="live-status" role="status">{state === 'connecting' ? 'Connecting camera…' :
         state === 'monitoring' ? 'Monitoring live' : state === 'reconnecting' ? 'Reconnecting…' : ready?.ready ? 'Camera off' : ready?.message ?? 'Checking camera service…'}</p>
     </div>
+    {cameraName && <p className="live-source">Using {cameraName}</p>}
     {(error || healthError) && <p className="error-line" role="alert">{error || healthError}</p>}
     {soundHelp && <p className="notice" role="status">{soundHelp}</p>}
     {frame?.alert && <div className="live-warning" role="alert">
@@ -189,10 +262,8 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     <div className="camera-stage">
       {(!showFeed) && <div className="camera-idle"><Camera size={36} /><p>Start monitoring to see your camera feed.</p></div>}
       <div className="camera-feed" hidden={!showFeed} style={{ '--camera-ratio': aspect } as CSSProperties}>
-        <video aria-label="Live camera feed" ref={video} muted autoPlay playsInline onResize={event => {
-          const { videoWidth, videoHeight } = event.currentTarget
-          if (videoWidth && videoHeight) setAspect(videoWidth / videoHeight)
-        }} />
+        <video className="camera-source" aria-hidden="true" ref={video} muted autoPlay playsInline />
+        <canvas className="camera-preview" role="img" aria-label="Live camera feed" ref={preview} />
         {frame?.boxes.map(({ box: [x1, y1, x2, y2], score }, index) =>
           <div className="camera-box" aria-hidden="true" key={index}
             style={{ left: x1 * 100 + '%', top: y1 * 100 + '%', width: (x2 - x1) * 100 + '%', height: (y2 - y1) * 100 + '%' }}>
