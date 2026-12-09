@@ -35,7 +35,7 @@ Photo uploads accept JPEG and PNG up to 10 MiB and 20 decoded megapixels. A sing
 
 ## Live elephant camera
 
-Open **Live camera** on your phone over the HTTPS preview. Tap **Start monitoring**, allow camera access and use **Test sound** to check the phone's media volume. The page shows the feed, outlines detected elephants and plays one alarm per sighting. If the browser blocks playback, **Test sound** plays the pending alarm. Keep the page visible while monitoring. **Stop monitoring** releases the camera.
+Open **Live camera** on your phone over the HTTPS preview. Tap **Start monitoring**, allow camera access and use **Test sound** to check the phone's media volume. The page shows the feed, outlines detected elephants and plays one alarm per sighting. Playback retries after audio interruptions. If the browser still blocks playback, **Test sound** plays the pending alarms. Keep the page visible while monitoring. **Stop monitoring** releases the camera.
 
 On a computer using DroidCam, choose **DroidCam** under **Camera source** before starting. If the browser shows green while the DroidCam app has a picture, use **Share DroidCam window**. In the browser's **Window** tab, select the DroidCam app and click **Share**. Keep DroidCam open and unminimized. Window sharing captures video frames. Elephant alarms still play through the browser.
 

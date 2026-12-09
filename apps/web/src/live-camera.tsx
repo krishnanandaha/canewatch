@@ -6,10 +6,13 @@ import type { Health, LiveFrame } from '../../../packages/contracts/index'
 const cameraPath = '/intrusion/live'
 const endpoint = '/api/v1' + cameraPath
 const sampleInterval = 375
+const soundRetryInterval = 1000
+const pendingSoundHelp = 'Elephant detected. Tap Test sound to play the pending alarm.'
 type Source = 'camera' | 'window'
 type Run = {
   controller: AbortController; stream?: MediaStream; id?: string; timer?: number; animation?: number;
-  wakeLock?: WakeLockSentinel; lastAlert?: string; alarmPending?: boolean;
+  wakeLock?: WakeLockSentinel; lastAlert?: string; pendingAlarms: number;
+  alarm?: OscillatorNode; nextSoundRetry: number;
 }
 type Props = {
   ready?: Health['models']['intrusion']; healthError?: string;
@@ -31,6 +34,7 @@ function ring(audio: AudioContext) {
   }
   tone.start(now)
   tone.stop(now + 1.3)
+  return tone
 }
 
 function endSession(id: string) {
@@ -68,6 +72,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
   const preview = useRef<HTMLCanvasElement>(null)
   const run = useRef<Run | null>(null)
   const audio = useRef<AudioContext | null>(null)
+  const resumingAudio = useRef<AudioContext | null>(null)
   const [state, setState] = useState<'off' | 'connecting' | 'monitoring' | 'reconnecting'>('off')
   const [aspect, setAspect] = useState(16 / 9)
   const [frame, setFrame] = useState<LiveFrame>()
@@ -98,6 +103,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     if (current.animation !== undefined) cancelAnimationFrame(current.animation)
     current.stream?.getTracks().forEach(track => track.stop())
     void current.wakeLock?.release().catch(() => {})
+    current.alarm?.disconnect()
     if (video.current) video.current.srcObject = null
     if (current.id) endSession(current.id)
   }, [])
@@ -107,6 +113,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
     setFrame(undefined)
     setShowFeed(false)
     setCameraName('')
+    setSoundHelp('')
     setState('off')
   }, [release])
 
@@ -127,28 +134,55 @@ export function LiveCamera({ ready, healthError, request }: Props) {
   function playPendingAlarm() {
     const current = run.current
     const context = audio.current
-    if (!current?.alarmPending || context?.state !== 'running') return false
-    ring(context)
-    current.alarmPending = false
-    setSoundHelp('')
-    return true
+    if (!current?.pendingAlarms || context?.state !== 'running') return false
+    if (current.alarm?.context === context) {
+      setSoundHelp('')
+      return true
+    }
+    try {
+      const tone = ring(context)
+      current.alarm = tone
+      // Keep the sighting queued until the tone finishes, including across a lost audio context.
+      tone.onended = () => {
+        if (run.current !== current || current.alarm !== tone || audio.current !== context || context.state === 'closed') return
+        current.alarm = undefined
+        current.pendingAlarms--
+        playPendingAlarm()
+      }
+      setSoundHelp('')
+      return true
+    } catch {
+      setSoundHelp(pendingSoundHelp)
+      return false
+    }
   }
 
-  async function enableSound(test = false) {
-    const recovering = test && run.current?.alarmPending
-    const soundMessage = () => run.current?.alarmPending
-      ? 'Elephant detected. Tap Test sound to play the pending alarm.'
-      : 'Tap Test sound to enable the audible alert.'
+  async function enableSound(action?: 'start' | 'test') {
+    const hadPendingAlarm = Boolean(run.current?.pendingAlarms)
+    const soundMessage = () => run.current?.pendingAlarms ? pendingSoundHelp : 'Tap Test sound to enable the audible alert.'
     try {
-      const context = audio.current ??= new AudioContext()
+      let context = audio.current
+      if (!context || context.state === 'closed') {
+        if (context) context.onstatechange = null
+        const created = new AudioContext()
+        created.onstatechange = () => {
+          if (audio.current === created && created.state === 'running') playPendingAlarm()
+        }
+        context = audio.current = created
+      }
       if (context.state !== 'running') {
         setSoundHelp(soundMessage())
-        await context.resume()
+        if (!action && resumingAudio.current === context) return
+        resumingAudio.current = context
+        try { await context.resume() }
+        finally { if (resumingAudio.current === context) resumingAudio.current = null }
       }
       if (audio.current !== context || context.state !== 'running') return
-      const played = playPendingAlarm()
-      if (test && !played && !recovering) ring(context)
-      setSoundHelp('')
+      if (run.current?.pendingAlarms) playPendingAlarm()
+      else {
+        if (action === 'test' && !hadPendingAlarm) ring(context)
+        setSoundHelp('')
+      }
     } catch {
       setSoundHelp(soundMessage())
     }
@@ -162,11 +196,11 @@ export function LiveCamera({ ready, healthError, request }: Props) {
         'Open this page over HTTPS in a browser with camera access.')
       return
     }
-    const current: Run = { controller: new AbortController() }
+    const current: Run = { controller: new AbortController(), pendingAlarms: 0, nextSoundRetry: 0 }
     run.current = current
     setError('')
     setState('connecting')
-    void enableSound()
+    void enableSound('start')
     try {
       const windowOptions: DisplayMediaStreamOptions & { monitorTypeSurfaces: 'exclude'; selfBrowserSurface: 'exclude' } = {
         video: { displaySurface: 'window' }, audio: false, monitorTypeSurfaces: 'exclude', selfBrowserSurface: 'exclude',
@@ -265,8 +299,12 @@ export function LiveCamera({ ready, healthError, request }: Props) {
           setState('monitoring')
           if (detected.alert && detected.alert.id !== current.lastAlert) {
             current.lastAlert = detected.alert.id
-            current.alarmPending = true
-            if (!playPendingAlarm()) void enableSound()
+            current.pendingAlarms++
+            current.nextSoundRetry = 0
+          }
+          if (current.pendingAlarms && started >= current.nextSoundRetry && !playPendingAlarm()) {
+            current.nextSoundRetry = started + soundRetryInterval
+            void enableSound()
           }
         } catch (cause) {
           if (run.current !== current) return
@@ -300,7 +338,7 @@ export function LiveCamera({ ready, healthError, request }: Props) {
         : <button className="button secondary" type="button" onClick={stop}><Square size={16} /> Stop monitoring</button>}
       {canShareWindow && <button className="button secondary" type="button" onClick={() => void start('window')}
         disabled={!ready?.ready || state !== 'off'}><Monitor size={17} /> Share DroidCam window</button>}
-      <button className="button secondary" type="button" onClick={() => void enableSound(true)}><Volume2 size={17} /> Test sound</button>
+      <button className="button secondary" type="button" onClick={() => void enableSound('test')}><Volume2 size={17} /> Test sound</button>
       <p className="live-status" role="status">{state === 'connecting' ? 'Connecting source…' :
         state === 'monitoring' ? 'Monitoring live' : state === 'reconnecting' ? 'Reconnecting…' : ready?.ready ? 'Camera off' : ready?.message ?? 'Checking camera service…'}</p>
     </div>

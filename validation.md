@@ -14,6 +14,8 @@ The latency follow-up measured an 8.17-second cold first frame in the previous w
 
 Chromium rendered one three-pulse alarm for the window-shared elephant clip. With the browser's audio context deliberately suspended after sharing, the alert appeared with no audio and **Test sound** played the pending alarm once after playback was re-enabled. Both runs measured the browser's audio output.
 
+The repeat-alarm check used real elephant and cattle frames through the shared-window flow and the local detector with a separate test database. The prior build saved a second sighting silently after Chromium's audio context was closed. The updated build rendered one alarm for each of four distinct alerts in a single session. It verified initial playback, automatic recovery after closure and temporary suspension, and recovery through **Test sound** when playback required a click.
+
 ## Five-label preview
 
 The refit reused the original image embeddings and the byte-identical 80/20 split of 1,849 training photos and 462 test photos. The model head was reproducible. The five score thresholds were selected from three training folds before evaluating the held-out photos.
