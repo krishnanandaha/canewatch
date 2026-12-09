@@ -10,6 +10,7 @@ import pins from '../../workers/ai/models.json'
 
 const worker = resolve('workers/ai/worker.py')
 const python = process.env.AI_PYTHON_BIN ?? resolve('.venv/bin/python')
+const diseaseModel = z.enum(['pinned', 'tuned']).parse(process.env.DISEASE_MODEL ?? 'pinned')
 export const versions = {
   crop: pins.plant.revision,
   disease: `${pins.plant.revision}+${pins.disease.revision}`,
@@ -17,7 +18,16 @@ export const versions = {
 }
 const labelRegistry = z.array(z.enum(diseaseLabels))
 export const enabledDiseaseLabels = labelRegistry.parse((process.env.ENABLED_DISEASE_LABELS ?? '').split(',').filter(Boolean))
+const modelLabels = diseaseModel === 'tuned' ? ['healthy', 'red_rot'] : ['healthy', 'smut', 'yellow_leaf_disease']
+if (enabledDiseaseLabels.some(label => !modelLabels.includes(label))) {
+  throw new Error('ENABLED_DISEASE_LABELS includes a label outside DISEASE_MODEL coverage')
+}
 const guidance: Record<Exclude<typeof diseaseLabels[number], 'healthy'>, Guidance> = {
+  red_rot: {
+    text: 'Keep affected cane out of planting material.',
+    sourceUrl: 'https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d4.html',
+    contentVersion: 1,
+  },
   smut: {
     text: 'Ask your extension office about removing affected plants.',
     sourceUrl: 'https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d2.html',
@@ -30,7 +40,10 @@ const guidance: Record<Exclude<typeof diseaseLabels[number], 'healthy'>, Guidanc
   },
 }
 const probeSchema = z.object({
-  plant: z.object({ ready: z.boolean() }), disease: z.object({ ready: z.boolean() }), elephant: z.object({ ready: z.boolean() }),
+  plant: z.object({ ready: z.boolean() }), disease: z.discriminatedUnion('ready', [
+    z.object({ ready: z.literal(true), version: z.string().min(1).max(140) }),
+    z.object({ ready: z.literal(false) }),
+  ]), elephant: z.object({ ready: z.boolean() }),
 })
 let probe = { plant: { ready: false }, disease: { ready: false }, elephant: { ready: false } }
 let probing = true
@@ -63,6 +76,7 @@ function runWorker(argument: string, maxMs: number) {
     detached: true, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
       PATH: process.env.PATH, LANG: 'C.UTF-8', SUGARCANE_DATA_ROOT: dataRoot,
+      DISEASE_MODEL: diseaseModel,
       YOLO_CONFIG_DIR: join(dataRoot, 'yolo'), MPLCONFIGDIR: join(dataRoot, 'matplotlib'),
       OMP_NUM_THREADS: '3', OPENBLAS_NUM_THREADS: '1', PYTHONUNBUFFERED: '1',
     },
@@ -86,7 +100,9 @@ export async function probeModels() {
     if (result.code === 0) {
       const line = result.stdout.trim().split('\n').at(-1)!
       const metadata = JSON.parse(line)
-      probe = probeSchema.parse(metadata)
+      const checks = probeSchema.parse(metadata)
+      probe = checks
+      if (checks.disease.ready) versions.disease = checks.disease.version
       console.log(JSON.stringify({ event: 'model_probe', checks: metadata, versions }))
     } else console.error('Model probe exited without a usable result')
   } catch { console.error('Model probe could not start or returned an invalid result') }

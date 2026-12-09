@@ -10,8 +10,9 @@ export const cropSchema = z.object({
   subjectId: z.string().trim().min(1).max(64),
   captureDate: z.iso.date(),
 })
-export const diseaseLabels = ['healthy', 'smut', 'yellow_leaf_disease'] as const
-export const diseaseNames = { smut: 'Smut', yellow_leaf_disease: 'Yellow Leaf Disease' }
+export const diseaseNames = { red_rot: 'Red Rot', smut: 'Smut', yellow_leaf_disease: 'Yellow Leaf Disease' }
+const namedDisease = z.enum(Object.keys(diseaseNames) as Array<keyof typeof diseaseNames>)
+export const diseaseLabels = ['healthy', ...namedDisease.options] as const
 const unit = z.number().min(0).max(1)
 const millis = z.int().min(0).max(300_000)
 const box = z.tuple([unit, unit, unit, unit]).refine(([x1, y1, x2, y2]) => x1 < x2 && y1 < y2)
@@ -25,7 +26,7 @@ const cropWorker = z.discriminatedUnion('outcome', [
 const diseaseWorker = z.discriminatedUnion('outcome', [
   z.object({ ...plantFields, outcome: z.literal('healthy'), reasonCode: z.null(), label: z.literal('healthy'), score: unit, plantRegion }),
   z.object({
-    ...plantFields, outcome: z.literal('disease_detected'), reasonCode: z.null(), label: z.enum(['smut', 'yellow_leaf_disease']), score: unit, plantRegion,
+    ...plantFields, outcome: z.literal('disease_detected'), reasonCode: z.null(), label: namedDisease, score: unit, plantRegion,
   }),
   z.object({
     ...plantFields, outcome: z.literal('inconclusive'), reasonCode: z.enum(['NO_PLANT_DETECTED', 'UNSUITABLE_IMAGE', 'LOW_CONFIDENCE', 'UNSUPPORTED_CLASS']),
@@ -76,5 +77,5 @@ export type Page<T> = { items: T[]; nextCursor: string | null }
 export type Health = {
   app: 'ready'; database: 'ready' | 'unavailable'; storage: 'ready' | 'unavailable';
   models: Record<Kind, { ready: boolean; message: string }>;
-  enabledDiseaseLabels: string[];
+  enabledDiseaseLabels: Array<typeof diseaseLabels[number]>;
 }

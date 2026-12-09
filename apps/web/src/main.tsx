@@ -159,6 +159,7 @@ function Upload({ kind }: { kind: Kind }) {
   const item = paths[kind]
   const health = useResource<Health>('/health', 5000)
   const ready = health.data?.models[kind]
+  const reportedLabels = health.data?.enabledDiseaseLabels.map(label => label === 'healthy' ? 'Healthy' : diseaseNames[label])
   const nav = useNavigate()
   const compare = kind === 'crop'
   const isVideo = kind === 'intrusion'
@@ -241,8 +242,8 @@ function Upload({ kind }: { kind: Kind }) {
         {isVideo ? <p>An alert appears after analysis if the model finds an elephant. Open it to see the boxed footage and first detection time.</p> :
           <ul><li>Frame one sugarcane leaf in daylight.</li><li>Hold the camera steady and keep the leaf sharp.</li>
             <li>{compare ? 'Use a similar angle, distance and lighting for each comparison.' : 'Include the visible symptoms in the photo.'}</li></ul>}
-        {kind === 'disease' && health.data && <p className="subtle">{health.data.enabledDiseaseLabels.length ?
-          'Results describe visible symptoms in this photo. Red Rot coverage is pending.' :
+        {kind === 'disease' && reportedLabels && <p className="subtle">{reportedLabels.length ?
+          'This preview can report ' + new Intl.ListFormat('en').format(reportedLabels) + '. Use a clear photo of the affected leaf.' :
           'Disease labels are still in validation. You can review the highlighted leaf, and diagnosis results will be inconclusive in this preview.'}</p>}
       </aside>
     </div>

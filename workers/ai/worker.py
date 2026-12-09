@@ -87,6 +87,59 @@ def box_coordinates(box, width, height):
     ]
 
 
+def display_image(image):
+    import cv2
+
+    height, width = image.shape[:2]
+    scale = min(1, 1600 / max(width, height))
+    return cv2.resize(image, (max(1, round(width * scale)), max(1, round(height * scale))), interpolation=cv2.INTER_AREA)
+
+
+def suitable_photo(image, display):
+    import cv2
+
+    if min(image.shape[:2]) < 96:
+        return False
+    quality = cv2.cvtColor(display, cv2.COLOR_BGR2GRAY)
+    scale = min(1, 448 / max(quality.shape))
+    quality = cv2.resize(quality, (max(1, round(quality.shape[1] * scale)),
+                                   max(1, round(quality.shape[0] * scale))), interpolation=cv2.INTER_AREA)
+    return cv2.Laplacian(quality, cv2.CV_64F).var() >= 18
+
+
+def plant_regions(images, *, tuned=False):
+    import torch
+
+    detector = yolo("plant")
+    pin = PINS["plant"]
+    if tuned and detector.predictor is None:
+        detector.model.fuse(verbose=False)
+        detector.model.to(memory_format=torch.channels_last)
+    yield from detector.predict(images, conf=pin["confidence"], imgsz=320 if tuned else 640,
+                                device="cpu", rect=not tuned, verbose=False, stream=True)
+
+
+def best_region(image, predictions):
+    height, width = image.shape[:2]
+    candidates = []
+    for row, confidence in zip(predictions.boxes.xyxy.tolist(), predictions.boxes.conf.tolist()):
+        x1, y1, x2, y2 = box_coordinates(row, width, height)
+        if min(x2 - x1, y2 - y1) >= PINS["plant"]["minSide"]:
+            candidates.append((confidence, (x2 - x1) * (y2 - y1), (x1, y1, x2, y2)))
+    if candidates:
+        confidence, _, box = max(candidates)
+        return confidence, box
+    return None
+
+
+def leaf_crop(image, box):
+    height, width = image.shape[:2]
+    x1, y1, x2, y2 = box
+    padding = PINS["plant"]["cropPadding"]
+    dx, dy = round((x2 - x1) * padding), round((y2 - y1) * padding)
+    return image[max(0, y1 - dy):min(height, y2 + dy), max(0, x1 - dx):min(width, x2 + dx)]
+
+
 def photo(kind, path, output, enabled):
     import cv2
     import torch
@@ -95,48 +148,45 @@ def photo(kind, path, output, enabled):
     image = photo_image(path)
     height, width = image.shape[:2]
     preview = "preview.jpg"
-    scale = min(1, 1600 / max(width, height))
-    display = cv2.resize(image, (max(1, round(width * scale)), max(1, round(height * scale))), interpolation=cv2.INTER_AREA)
+    display = display_image(image)
     if not cv2.imwrite(str(output / preview), display):
         raise OSError("Could not encode photo preview")
 
     summary = {"outcome": "inconclusive", "reasonCode": "NO_PLANT_DETECTED", "plantRegion": None, "previewFile": preview}
     if kind == "disease":
         summary.update(label=None, score=None)
-    quality = cv2.cvtColor(display, cv2.COLOR_BGR2GRAY)
-    quality_scale = min(1, 448 / max(quality.shape))
-    quality = cv2.resize(quality, (max(1, round(quality.shape[1] * quality_scale)),
-                                   max(1, round(quality.shape[0] * quality_scale))), interpolation=cv2.INTER_AREA)
-    if min(width, height) < 96 or cv2.Laplacian(quality, cv2.CV_64F).var() < 18:
+    if not suitable_photo(image, display):
         summary["reasonCode"] = "UNSUITABLE_IMAGE"
         return summary
 
-    pin = PINS["plant"]
-    predictions = yolo("plant").predict(image, conf=pin["confidence"], imgsz=640, device="cpu", verbose=False)[0].boxes
-    candidates = []
-    for row, confidence in zip(predictions.xyxy.tolist(), predictions.conf.tolist()):
-        x1, y1, x2, y2 = box_coordinates(row, width, height)
-        if min(x2 - x1, y2 - y1) >= pin["minSide"]:
-            candidates.append((confidence, (x2 - x1) * (y2 - y1), (x1, y1, x2, y2)))
-    if not candidates:
+    tuned = kind == "disease" and os.environ.get("DISEASE_MODEL") == "tuned"
+    prediction, = plant_regions([image], tuned=tuned)
+    region = best_region(image, prediction)
+    if region is None:
         return summary
 
-    confidence, _, (x1, y1, x2, y2) = max(candidates)
+    confidence, box = region
+    x1, y1, x2, y2 = box
     summary.update(plantRegion={"score": confidence, "box": [x1 / width, y1 / height, x2 / width, y2 / height]}, reasonCode=None)
     if kind == "crop":
         return {**summary, "outcome": "detected"}
-    dx, dy = round((x2 - x1) * pin["cropPadding"]), round((y2 - y1) * pin["cropPadding"])
-    crop = image[max(0, y1 - dy):min(height, y2 + dy), max(0, x1 - dx):min(width, x2 + dx)]
-    image_rgb = Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
-    model, transform = classifier()
-    with torch.inference_mode():
-        probabilities = model(transform(image_rgb).unsqueeze(0)).softmax(-1)[0]
-    score, index = probabilities.max(dim=0)
-    label = {5: "healthy", 8: "smut", 9: "yellow_leaf_disease"}.get(index.item())
-    summary["score"] = score.item()
+    crop = leaf_crop(image, box)
+    if tuned:
+        from tuned import classify
+
+        label, score, thresholds = classify(crop)
+    else:
+        image_rgb = Image.fromarray(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+        model, transform = classifier()
+        with torch.inference_mode():
+            probabilities = model(transform(image_rgb).unsqueeze(0)).softmax(-1)[0]
+        confidence, index = probabilities.max(dim=0)
+        label = {5: "healthy", 8: "smut", 9: "yellow_leaf_disease"}.get(index.item())
+        score, thresholds = confidence.item(), PINS["disease"]["thresholds"]
+    summary["score"] = score
     if not label or label not in enabled:
         return {**summary, "reasonCode": "UNSUPPORTED_CLASS"}
-    if score.item() < PINS["disease"]["thresholds"][label]:
+    if score < thresholds[label]:
         return {**summary, "reasonCode": "LOW_CONFIDENCE"}
     return {**summary, "outcome": "healthy" if label == "healthy" else "disease_detected", "label": label}
 
@@ -252,14 +302,29 @@ def plant_classes():
     return mapping
 
 
+def disease_version():
+    if os.environ.get("DISEASE_MODEL") == "tuned":
+        try:
+            from tuned import load_tuned
+
+            return load_tuned()[2]
+        except Exception as exc:
+            raise ModelUnavailable("The tuned disease model could not be loaded") from exc
+    check_weights(["disease"])
+    classifier()
+    return f"{PINS['plant']['revision']}+{PINS['disease']['revision']}"
+
+
 def probe():
     ready = {}
     for name, load in (("plant", plant_classes),
                        ("elephant", lambda: elephant_id(yolo("elephant"))),
-                       ("disease", lambda: bool(classifier()))):
+                       ("disease", disease_version)):
         try:
-            check_weights([name])
-            ready[name] = {"ready": True, "check": load()}
+            if name != "disease":
+                check_weights([name])
+            detail = load()
+            ready[name] = {"ready": True, ("version" if name == "disease" else "check"): detail}
         except Exception as exc:
             print(f"{name}: {type(exc).__name__}: {str(exc)[:180]}", file=sys.stderr)
             ready[name] = {"ready": False}
@@ -287,7 +352,9 @@ def main():
     if Path(request["modelPath"]).resolve(strict=True) != Path(__file__).with_name("models.json").resolve():
         raise ValueError("Invalid model manifest")
     try:
-        check_weights({"crop": ["plant"], "disease": ["plant", "disease"], "intrusion": ["elephant"]}[kind])
+        check_weights({"crop": ["plant"], "disease": ["plant"], "intrusion": ["elephant"]}[kind])
+        if kind == "disease" and request["modelVersion"] != disease_version():
+            raise ModelUnavailable("The disease model version changed after startup")
         summary = video(path, output) if kind == "intrusion" else photo(kind, path, output, request.get("enabledLabels", []))
         result = {key: request[key] for key in ("schemaVersion", "jobId", "kind", "modelVersion")}
         temporary = output / "result.tmp"

@@ -1,6 +1,6 @@
 # Smart Sugarcane Monitoring System — implementation specification
 
-**Status:** MVP implementation specification, revision 0.4. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.  
+**Status:** MVP implementation specification, revision 0.5. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.\
 **Canonical repository location:** `/specs.md` at the repository root.
 
 ## 1. Instructions for every implementation session
@@ -220,6 +220,10 @@ For crop requests, `modelPath` points to the approved plant detector manifest. F
 
 Artifact setup must use the pinned repository revisions, verify SHA-256 from trusted repository metadata, preserve attribution and license terms, and load model artifacts locally. Prefer safetensors for classification. Treat `.pt` as a trusted setup artifact only, with provenance verification and no user-supplied model weights. Pin the library versions and run inference without custom remote model code. Downloads happen during setup. Uploaded photos and videos stay in the local app.
 
+### Dataset-tuned disease preview
+
+The user approved training on the supplied five-class sugarcane photo dataset with an 80/20 split. Use the lower-compute transfer-learning path by freezing an ImageNet-pretrained backbone and training a classification head. Keep exact duplicates out of the split and group near-duplicates. Fit and calibrate using the training split, then report the held-out performance. The photo localization and crop policy must match between evaluation and inference. Healthy and Red Rot are the initial targets for the dataset-tuned preview. Keep class-level results distinct from lesion detection or field validation on a separate dataset.
+
 ### Model evaluation and integration plan
 
 1. Build the MVP around the pretrained weights. Inventory the supplied or licensed validation images and clips, licenses, labels, class counts and source groups. Include healthy, diseased, out-of-scope and unsuitable photos. Use representative positive and negative videos. Separate threshold tuning from held-out evaluation and check for duplicate examples across the splits.
@@ -276,3 +280,5 @@ Artifact setup must use the pinned repository revisions, verify SHA-256 from tru
 - **0.2** — Added OpenCV-based plant detection for uploaded images, specified its worker and data contracts, and inventoried the two Manzano CSVs. The scope of still-image inputs and the exact plant result presentation are pending clarification.
 - **0.3** — Confirmed crop photo capture and dated field/plant comparisons, kept recorded video for elephant alerts, and confirmed a visible plant highlight before disease classification. Replaced the crop spreadsheet schema, service and endpoints with photo observation contracts.
 - **0.4** — Prioritized disease diagnosis and elephant video alerts. Defined explicit healthy, named disease and inconclusive outcomes, added a short reviewed action to disease results, and selected pinned Hugging Face checkpoints for the first demo. Documented the Red Rot coverage gap and evaluation requirements.
+
+- **0.5** — Approved dataset-tuned disease classification using an 80/20 split. Added the transfer-learning evaluation path in §8 for Healthy and Red Rot.

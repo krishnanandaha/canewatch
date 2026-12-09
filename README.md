@@ -26,7 +26,8 @@ Open `http://127.0.0.1:3000/`. For frontend development, run `npm run dev` along
 | `DATA_ROOT` | `.data` beneath the checkout. Keep it and the MongoDB volume for persistent records. |
 | `AI_PYTHON_BIN` | `.venv/bin/python` |
 | `PHOTO_TIMEOUT_MS`, `VIDEO_TIMEOUT_MS` | 60,000 ms and 1,200,000 ms |
-| `ENABLED_DISEASE_LABELS` | Empty in this build. Set a comma-separated subset of `healthy,smut,yellow_leaf_disease` after independent evaluation supports the labels and thresholds. |
+| `DISEASE_MODEL` | `pinned` uses the original ConvNeXt. `tuned` uses a locally trained head for the frozen MobileNetV3 backbone. |
+| `ENABLED_DISEASE_LABELS` | Empty by default. The dataset-tuned preview uses `healthy,red_rot`. |
 
 Photo uploads accept JPEG and PNG up to 10 MiB and 20 decoded megapixels. Video uploads accept MP4 up to 100 MiB, 5 minutes and a frame area of 1920×1080. A single job runs at a time, with up to three attempts for retryable failures. Acknowledged alerts remain in history. Deleting an analysis removes its media and linked alert.
 
@@ -34,7 +35,29 @@ Photo uploads accept JPEG and PNG up to 10 MiB and 20 decoded megapixels. Video 
 
 ## Model evaluation
 
-Use `workers/ai/models.json` for revisions, expected checksums, thresholds and class order. The setup script checks published SHA-256 for weights and the published Git blob hash for the small classifier configuration file. The plant detector checkpoint returns `diseased` and `healthy` region classes. The pipeline uses the boxes for localization and uses the ConvNeXt classifier for a disease result.
+Use `workers/ai/models.json` for revisions, expected checksums, thresholds and class order. The setup script checks published SHA-256 for weights and the published Git blob hash for the ConvNeXt configuration file. The plant detector checkpoint returns `diseased` and `healthy` region classes. Its boxes locate the input for the selected classifier.
+
+### Train the dataset-tuned preview
+
+Put the extracted dataset under `work/fine-tune/images` with the original `Healthy`, `Mosaic`, `RedRot`, `Rust` and `Yellow` directories. The training command removes exact duplicates and keeps perceptually similar photos together in a seeded, stratified 80/20 split. Three folds inside the training split establish score thresholds before the held-out split is scored. Feature extraction runs on the CPU and resumes from saved batches.
+
+```sh
+.venv/bin/python workers/ai/setup_models.py
+.venv/bin/python workers/ai/train_disease.py --images work/fine-tune/images --work work/fine-tune/run \
+  --holdout-photo 'Healthy/healthy (2).jpeg' --holdout-photo 'RedRot/redrot (3).jpeg'
+```
+
+The run directory contains the split, confusion matrices, per-class metrics, manifest and Safetensors head. Review the results before installing the bundle for the local preview.
+
+```sh
+mkdir -p models/tuned
+cp work/fine-tune/run/{manifest.json,head.safetensors} models/tuned/
+DISEASE_MODEL=tuned ENABLED_DISEASE_LABELS=healthy,red_rot npm start
+```
+
+The dataset-tuned model locates the leaf with a 320-pixel detector input and resizes the padded leaf crop to 224 pixels for MobileNetV3. It reports Healthy and Red Rot when confidence passes the corresponding threshold. Rust, Mosaic and Yellow are included in training to distinguish look-alike cases. Smut and out-of-source field performance require separate validation.
+
+### Evaluate the original ConvNeXt
 
 Prepare a CSV of trusted labeled JPEG or PNG files with `path,label,group`. Paths are relative to the CSV. Use `healthy`, `smut`, `yellow_leaf_disease`, `out_of_scope` or `unsuitable` for labels. Group by collection source, farm or plant when building independent subsets.
 
@@ -49,5 +72,6 @@ The report excludes exact duplicates within the manifest. It reports the confusi
 - [YOLO11s, Ultralytics](https://huggingface.co/Ultralytics/YOLO11/tree/8b8ac7d1fae7468f85dbf89670dd66f41f485aab), AGPL-3.0
 - [Sugarcane leaf detector, Dila9812](https://huggingface.co/Dila9812/sugarcane-leaf-detector/tree/2de7a11800248ed1ebd48a170e28596a5380909f), Apache-2.0
 - [Multi-crop disease models, IXR (agritechixr)](https://huggingface.co/ixrbhii/sugarcane-disease-convnext/tree/703201bd0025297c27dab8d7ffeaa40167cb34a4), CC BY 4.0. Training sources include [LeafNet](https://huggingface.co/datasets/enalis/LeafNet) and IXR field photos.
+- [MobileNetV3 Large, timm](https://huggingface.co/timm/mobilenetv3_large_100.ra_in1k/tree/96f46a1c52932f27492dff66c72378eb99b443a7), Apache-2.0. The backbone is frozen at the ImageNet-1k checkpoint.
 - [Sugarcane field on Kauai Island, Sherwin John Carlquist via DPLA and Wikimedia Commons](https://commons.wikimedia.org/wiki/File:(Saccharum_officinarum_field_on_Kauai_Island,_United_States)_-_DPLA_-_3b2ad5af4dfdde3f7da1ea069c46590e.jpg), CC BY 4.0. The dashboard crops the original photograph and places a gradient over it.
-- Disease guidance draws on the TNAU Agritech Portal pages for [Smut](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d2.html) and [Yellow Leaf Disease](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d1.html).
+- Disease guidance draws on the TNAU Agritech Portal pages for [Smut](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d2.html), [Yellow Leaf Disease](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d1.html) and [Red Rot](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d4.html).

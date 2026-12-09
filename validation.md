@@ -1,5 +1,22 @@
 # MVP validation and handoff
 
+## Dataset-tuned preview
+
+The supplied archive contained 2,521 photos. Removing 210 exact duplicates left 2,311. A stratified 80/20 split assigned 1,849 to training and 462 to the held-out test. Twenty-one near-duplicate groups stayed within one partition. Both original user test uploads were reserved for the holdout. Collection and plant identifiers were unavailable.
+
+Training used the pinned ImageNet MobileNetV3 backbone, frozen at its published weights, and fitted a small classifier head to 1,627 localized training regions on the Cloud CPU. It used the same leaf crop at training and inference. Three folds within the training split established the Healthy and Red Rot thresholds of 0.56 and 0.61. The run took 6 minutes and 27 seconds.
+
+| Reported label | Correct held-out photos | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Healthy | 83 / 95 | 89.2% | 87.4% | 88.3% |
+| Red Rot | 76 / 104 | 88.4% | 73.1% | 80.0% |
+
+The preview reported 179 of the 462 photos and returned Inconclusive for 283. Sixty photos had no usable region. Seven Mosaic, two Rust and one Yellow photo were incorrectly called Healthy. One Mosaic, five Rust and four Yellow photos were incorrectly called Red Rot. The two original test uploads were correctly classified with scores of 95.0% for Healthy and 95.8% for Red Rot. These results measure performance on a held-out subset of the supplied archive. Field validation from separately collected photos remains open.
+
+The seeded manifest, per-photo results and full confusion matrix are in `work/fine-tune/run/`. The deployed Safetensors head and its integrity manifest are in `models/tuned/`.
+
+Headless Chromium submitted both original photos through the tuned preview. The saved results displayed “No supported disease detected” and “Possible Red Rot” with the reviewed planting-material action. A held-out Mosaic photo returned Inconclusive. Prior history and the narrow viewport passed the same check.
+
 ## Verified in Codex Cloud
 
 - The pinned local model artifacts passed checksum verification. YOLO11s reports COCO class 20 as elephant. The localized subject checkpoint reports classes 0 and 1 as diseased and healthy. ConvNeXt loaded all 11 classes in the pinned order.

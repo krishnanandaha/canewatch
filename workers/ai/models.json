@@ -16,6 +16,12 @@
     "confidence": 0.5,
     "iou": 0.7
   },
+  "backbone": {
+    "repo": "timm/mobilenetv3_large_100.ra_in1k",
+    "revision": "96f46a1c52932f27492dff66c72378eb99b443a7",
+    "license": "Apache-2.0",
+    "files": {"model.safetensors": "f425af34cc1cead2b5d6211f789a1f30b94835dc32f9c0fcc5a916e4fd2dde85"}
+  },
   "disease": {
     "repo": "ixrbhii/sugarcane-disease-convnext",
     "revision": "703201bd0025297c27dab8d7ffeaa40167cb34a4",
