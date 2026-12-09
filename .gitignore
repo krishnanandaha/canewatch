@@ -2,7 +2,6 @@ node_modules/
 dist/
 .venv/
 .data/
-models/
 work/
 attachments/
 library-files/
