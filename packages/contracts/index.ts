@@ -10,7 +10,10 @@ export const cropSchema = z.object({
   subjectId: z.string().trim().min(1).max(64),
   captureDate: z.iso.date(),
 })
-export const diseaseNames = { red_rot: 'Red Rot', smut: 'Smut', yellow_leaf_disease: 'Yellow Leaf Disease' }
+export const diseaseNames = {
+  red_rot: 'Red Rot', rust: 'Rust', yellow: 'Yellow Leaf', mosaic: 'Mosaic',
+  smut: 'Smut', yellow_leaf_disease: 'Yellow Leaf Disease',
+}
 const namedDisease = z.enum(Object.keys(diseaseNames) as Array<keyof typeof diseaseNames>)
 export const diseaseLabels = ['healthy', ...namedDisease.options] as const
 const unit = z.number().min(0).max(1)

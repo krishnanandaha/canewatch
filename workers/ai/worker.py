@@ -302,29 +302,31 @@ def plant_classes():
     return mapping
 
 
-def disease_version():
+def disease_metadata():
     if os.environ.get("DISEASE_MODEL") == "tuned":
         try:
             from tuned import load_tuned
 
-            return load_tuned()[2]
+            _, manifest, version = load_tuned()
+            return {"version": version, "labels": list(manifest["thresholds"])}
         except Exception as exc:
             raise ModelUnavailable("The tuned disease model could not be loaded") from exc
     check_weights(["disease"])
     classifier()
-    return f"{PINS['plant']['revision']}+{PINS['disease']['revision']}"
+    return {"version": f"{PINS['plant']['revision']}+{PINS['disease']['revision']}",
+            "labels": list(PINS["disease"]["thresholds"])}
 
 
 def probe():
     ready = {}
     for name, load in (("plant", plant_classes),
                        ("elephant", lambda: elephant_id(yolo("elephant"))),
-                       ("disease", disease_version)):
+                       ("disease", disease_metadata)):
         try:
             if name != "disease":
                 check_weights([name])
             detail = load()
-            ready[name] = {"ready": True, ("version" if name == "disease" else "check"): detail}
+            ready[name] = {"ready": True, **(detail if name == "disease" else {"check": detail})}
         except Exception as exc:
             print(f"{name}: {type(exc).__name__}: {str(exc)[:180]}", file=sys.stderr)
             ready[name] = {"ready": False}
@@ -353,7 +355,7 @@ def main():
         raise ValueError("Invalid model manifest")
     try:
         check_weights({"crop": ["plant"], "disease": ["plant"], "intrusion": ["elephant"]}[kind])
-        if kind == "disease" and request["modelVersion"] != disease_version():
+        if kind == "disease" and request["modelVersion"] != disease_metadata()["version"]:
             raise ModelUnavailable("The disease model version changed after startup")
         summary = video(path, output) if kind == "intrusion" else photo(kind, path, output, request.get("enabledLabels", []))
         result = {key: request[key] for key in ("schemaVersion", "jobId", "kind", "modelVersion")}

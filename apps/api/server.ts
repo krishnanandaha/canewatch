@@ -44,7 +44,8 @@ api.use(express.json({ limit: '16kb' }))
 api.get('/health', (_req, res) => {
   const models = Object.fromEntries(kinds.map(kind => [kind, modelReadiness(kind)])) as Health['models']
   const body: Health = { app: 'ready', database: databaseReady ? 'ready' : 'unavailable',
-    storage: storageReady ? 'ready' : 'unavailable', models, enabledDiseaseLabels }
+    storage: storageReady ? 'ready' : 'unavailable', models,
+    enabledDiseaseLabels: models.disease.ready ? enabledDiseaseLabels : [] }
   res.status(databaseReady && storageReady ? 200 : 503).json(body)
 })
 api.use((_req, _res, next) => {

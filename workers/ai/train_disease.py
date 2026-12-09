@@ -14,7 +14,7 @@ import torch.nn.functional as F
 from safetensors.torch import save_file
 
 from setup_models import PINS
-from tuned import CLASS_ORDER, DATASET_LABELS, FEATURE_DIM, PIPELINE, PREVIEW_LABELS, DiseaseHead, embed, head_digest
+from tuned import CLASS_ORDER, DATASET_LABELS, FEATURE_DIM, PIPELINE, DiseaseHead, embed, head_digest
 from worker import InvalidMedia, best_region, display_image, leaf_crop, photo_image, plant_regions, suitable_photo
 
 SEED = 381
@@ -177,8 +177,7 @@ def calibrate(logits, targets):
     temperature = float(min(temperatures, key=lambda value: F.cross_entropy(logits / value, targets)))
     confidence, prediction = (logits / temperature).softmax(1).max(1)
     thresholds = {}
-    for label in PREVIEW_LABELS:
-        index = CLASS_ORDER.index(label)
+    for index, label in enumerate(CLASS_ORDER):
         acceptable = []
         for threshold in torch.cat([torch.linspace(.5, .95, 46), torch.tensor([.97, .98, .99])]):
             matches = (prediction == index) & (confidence >= threshold)

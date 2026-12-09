@@ -27,7 +27,7 @@ Open `http://127.0.0.1:3000/`. For frontend development, run `npm run dev` along
 | `AI_PYTHON_BIN` | `.venv/bin/python` |
 | `PHOTO_TIMEOUT_MS`, `VIDEO_TIMEOUT_MS` | 60,000 ms and 1,200,000 ms |
 | `DISEASE_MODEL` | `pinned` uses the original ConvNeXt. `tuned` uses a locally trained head for the frozen MobileNetV3 backbone. |
-| `ENABLED_DISEASE_LABELS` | Empty by default. The dataset-tuned preview uses `healthy,red_rot`. |
+| `ENABLED_DISEASE_LABELS` | Empty by default. The dataset-tuned preview uses `healthy,red_rot,rust,yellow,mosaic`. |
 
 Photo uploads accept JPEG and PNG up to 10 MiB and 20 decoded megapixels. Video uploads accept MP4 up to 100 MiB, 5 minutes and a frame area of 1920×1080. A single job runs at a time, with up to three attempts for retryable failures. Acknowledged alerts remain in history. Deleting an analysis removes its media and linked alert.
 
@@ -52,10 +52,10 @@ The run directory contains the split, confusion matrices, per-class metrics, man
 ```sh
 mkdir -p models/tuned
 cp work/fine-tune/run/{manifest.json,head.safetensors} models/tuned/
-DISEASE_MODEL=tuned ENABLED_DISEASE_LABELS=healthy,red_rot npm start
+DISEASE_MODEL=tuned ENABLED_DISEASE_LABELS=healthy,red_rot,rust,yellow,mosaic npm start
 ```
 
-The dataset-tuned model locates the leaf with a 320-pixel detector input and resizes the padded leaf crop to 224 pixels for MobileNetV3. It reports Healthy and Red Rot when confidence passes the corresponding threshold. Rust, Mosaic and Yellow are included in training to distinguish look-alike cases. Smut and out-of-source field performance require separate validation.
+The dataset-tuned model locates the leaf with a 320-pixel detector input and resizes the padded leaf crop to 224 pixels for MobileNetV3. It reports Healthy, Red Rot, Rust, Yellow Leaf and Mosaic when the highest-scoring label meets its own threshold. Yellow Leaf uses the archive's Yellow category. Smut and out-of-source field performance require separate validation.
 
 ### Evaluate the original ConvNeXt
 
@@ -75,3 +75,4 @@ The report excludes exact duplicates within the manifest. It reports the confusi
 - [MobileNetV3 Large, timm](https://huggingface.co/timm/mobilenetv3_large_100.ra_in1k/tree/96f46a1c52932f27492dff66c72378eb99b443a7), Apache-2.0. The backbone is frozen at the ImageNet-1k checkpoint.
 - [Sugarcane field on Kauai Island, Sherwin John Carlquist via DPLA and Wikimedia Commons](https://commons.wikimedia.org/wiki/File:(Saccharum_officinarum_field_on_Kauai_Island,_United_States)_-_DPLA_-_3b2ad5af4dfdde3f7da1ea069c46590e.jpg), CC BY 4.0. The dashboard crops the original photograph and places a gradient over it.
 - Disease guidance draws on the TNAU Agritech Portal pages for [Smut](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d2.html), [Yellow Leaf Disease](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d1.html) and [Red Rot](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d4.html).
+- Rust guidance uses the [TNAU Agritech Portal](https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d3.html). Mosaic guidance uses the review [Sugarcane Mosaic Disease: Characteristics, Identification and Control](https://www.mdpi.com/2076-2607/9/9/1984).

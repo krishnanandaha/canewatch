@@ -12,7 +12,6 @@ from setup_models import MODELS, PINS, verified
 
 DATASET_LABELS = {"Healthy": "healthy", "Mosaic": "mosaic", "RedRot": "red_rot", "Rust": "rust", "Yellow": "yellow"}
 CLASS_ORDER = list(DATASET_LABELS.values())
-PREVIEW_LABELS = ("healthy", "red_rot")
 FEATURE_DIM = 1920
 PIPELINE = "mobilenet-v3-leaf320-input224-v1"
 BUNDLE = MODELS / "tuned"
@@ -61,13 +60,14 @@ def load_tuned():
 
     manifest_bytes = (BUNDLE / "manifest.json").read_bytes()
     manifest = json.loads(manifest_bytes)
+    thresholds = manifest["thresholds"]
     weights = BUNDLE / "head.safetensors"
     if (manifest["pipeline"] != PIPELINE or manifest["classOrder"] != CLASS_ORDER
             or manifest["backboneRevision"] != PINS["backbone"]["revision"]
             or manifest["plantRevision"] != PINS["plant"]["revision"]
             or not verified(weights, manifest["weightsSha256"])
-            or set(manifest["thresholds"]) != set(PREVIEW_LABELS)
-            or not all(0 < value <= 1 for value in manifest["thresholds"].values())
+            or not thresholds or set(thresholds) - set(CLASS_ORDER)
+            or not all(0 < value <= 1 for value in thresholds.values())
             or not 0.1 <= manifest["temperature"] <= 10):
         raise ValueError("Incompatible tuned disease model manifest")
     version = f"{PINS['plant']['revision']}+{PINS['backbone']['revision']}+{sha256(manifest_bytes).hexdigest()[:16]}"
@@ -83,7 +83,8 @@ def classify(crop):
     scores = (model(embed([crop])) / manifest["temperature"]).softmax(1)[0]
     score, index = scores.max(0)
     label = CLASS_ORDER[index.item()]
-    return label if label in PREVIEW_LABELS else None, score.item(), manifest["thresholds"]
+    thresholds = manifest["thresholds"]
+    return label if label in thresholds else None, score.item(), thresholds
 
 
 def head_digest(path):

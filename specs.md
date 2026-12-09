@@ -1,6 +1,6 @@
 # Smart Sugarcane Monitoring System — implementation specification
 
-**Status:** MVP implementation specification, revision 0.5. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.\
+**Status:** MVP implementation specification, revision 0.6. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.\
 **Canonical repository location:** `/specs.md` at the repository root.
 
 ## 1. Instructions for every implementation session
@@ -222,7 +222,7 @@ Artifact setup must use the pinned repository revisions, verify SHA-256 from tru
 
 ### Dataset-tuned disease preview
 
-The user approved training on the supplied five-class sugarcane photo dataset with an 80/20 split. Use the lower-compute transfer-learning path by freezing an ImageNet-pretrained backbone and training a classification head. Keep exact duplicates out of the split and group near-duplicates. Fit and calibrate using the training split, then report the held-out performance. The photo localization and crop policy must match between evaluation and inference. Healthy and Red Rot are the initial targets for the dataset-tuned preview. Keep class-level results distinct from lesion detection or field validation on a separate dataset.
+The user approved training on the supplied five-class sugarcane photo dataset with an 80/20 split. Use the lower-compute transfer-learning path by freezing an ImageNet-pretrained backbone and training a classification head. Keep exact duplicates out of the split and group near-duplicates. Fit and calibrate using the training split, then report the held-out performance. The photo localization and crop policy must match between evaluation and inference. The dataset-tuned preview covers Healthy, Red Rot, Rust, Yellow Leaf and Mosaic. Yellow Leaf represents the archive's Yellow category. Extend coverage using the same fixed training and held-out photos from revision 0.5. Keep class-level results distinct from lesion detection or field validation on a separate dataset.
 
 ### Model evaluation and integration plan
 
@@ -282,3 +282,4 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 - **0.4** — Prioritized disease diagnosis and elephant video alerts. Defined explicit healthy, named disease and inconclusive outcomes, added a short reviewed action to disease results, and selected pinned Hugging Face checkpoints for the first demo. Documented the Red Rot coverage gap and evaluation requirements.
 
 - **0.5** — Approved dataset-tuned disease classification using an 80/20 split. Added the transfer-learning evaluation path in §8 for Healthy and Red Rot.
+- **0.6** — Approved Rust, Yellow Leaf and Mosaic in the dataset-tuned preview and retained the existing 80/20 split in §8.

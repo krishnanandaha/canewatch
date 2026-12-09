@@ -18,9 +18,10 @@ export const versions = {
 }
 const labelRegistry = z.array(z.enum(diseaseLabels))
 export const enabledDiseaseLabels = labelRegistry.parse((process.env.ENABLED_DISEASE_LABELS ?? '').split(',').filter(Boolean))
-const modelLabels = diseaseModel === 'tuned' ? ['healthy', 'red_rot'] : ['healthy', 'smut', 'yellow_leaf_disease']
-if (enabledDiseaseLabels.some(label => !modelLabels.includes(label))) {
-  throw new Error('ENABLED_DISEASE_LABELS includes a label outside DISEASE_MODEL coverage')
+const yellowLeafGuidance: Guidance = {
+  text: 'Use disease-free planting material when replanting.',
+  sourceUrl: 'https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d1.html',
+  contentVersion: 1,
 }
 const guidance: Record<Exclude<typeof diseaseLabels[number], 'healthy'>, Guidance> = {
   red_rot: {
@@ -28,20 +29,27 @@ const guidance: Record<Exclude<typeof diseaseLabels[number], 'healthy'>, Guidanc
     sourceUrl: 'https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d4.html',
     contentVersion: 1,
   },
+  rust: {
+    text: 'Choose a locally recommended rust-resistant sugarcane variety.',
+    sourceUrl: 'https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d3.html',
+    contentVersion: 1,
+  },
+  mosaic: {
+    text: 'Use virus-free planting material for the next crop.',
+    sourceUrl: 'https://www.mdpi.com/2076-2607/9/9/1984',
+    contentVersion: 1,
+  },
   smut: {
     text: 'Ask your extension office about removing affected plants.',
     sourceUrl: 'https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d2.html',
     contentVersion: 1,
   },
-  yellow_leaf_disease: {
-    text: 'Use disease-free planting material when replanting.',
-    sourceUrl: 'https://agritech.tnau.ac.in/crop_protection/sugarcane_diseases/sugarcane_d1.html',
-    contentVersion: 1,
-  },
+  yellow: yellowLeafGuidance,
+  yellow_leaf_disease: yellowLeafGuidance,
 }
 const probeSchema = z.object({
   plant: z.object({ ready: z.boolean() }), disease: z.discriminatedUnion('ready', [
-    z.object({ ready: z.literal(true), version: z.string().min(1).max(140) }),
+    z.object({ ready: z.literal(true), version: z.string().min(1).max(140), labels: labelRegistry }),
     z.object({ ready: z.literal(false) }),
   ]), elephant: z.object({ ready: z.boolean() }),
 })
@@ -101,8 +109,14 @@ export async function probeModels() {
       const line = result.stdout.trim().split('\n').at(-1)!
       const metadata = JSON.parse(line)
       const checks = probeSchema.parse(metadata)
+      const disease = checks.disease
+      if (disease.ready) {
+        if (enabledDiseaseLabels.some(label => !disease.labels.includes(label))) {
+          checks.disease = { ready: false }
+          console.error('The loaded classifier does not support every enabled disease label')
+        } else versions.disease = disease.version
+      }
       probe = checks
-      if (checks.disease.ready) versions.disease = checks.disease.version
       console.log(JSON.stringify({ event: 'model_probe', checks: metadata, versions }))
     } else console.error('Model probe exited without a usable result')
   } catch { console.error('Model probe could not start or returned an invalid result') }

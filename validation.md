@@ -1,6 +1,22 @@
 # MVP validation and handoff
 
-## Dataset-tuned preview
+## Five-label preview
+
+The refit reused the original image embeddings and the byte-identical 80/20 split of 1,849 training photos and 462 test photos. The model head was reproducible. The five score thresholds were selected from three training folds before evaluating the held-out photos.
+
+| Label | Score threshold | Correct / held out | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Healthy | 0.56 | 83 / 95 | 89.2% | 87.4% | 88.3% |
+| Red Rot | 0.61 | 76 / 104 | 88.4% | 73.1% | 80.0% |
+| Rust | 0.57 | 49 / 89 | 90.7% | 55.1% | 68.5% |
+| Yellow Leaf | 0.52 | 77 / 99 | 92.8% | 77.8% | 84.6% |
+| Mosaic | 0.57 | 52 / 75 | 96.3% | 69.3% | 80.6% |
+
+The preview abstained on 92 photos. It found no usable leaf region in 60 of those, including 24 of 89 Rust photos. The Yellow Leaf result is trained on the supplied Yellow category. Measurements apply to a held-out subset of the same dataset. The split, full confusion matrix and manifest are in `work/fine-tune/all-labels/`.
+
+Headless Chromium verified one held-out upload for each label, the highlighted region, saved disease guidance and the mobile layout. The live preview returned Possible Mosaic for the user's original Mosaic upload. That image matched a training file byte for byte and was excluded from the reported test metrics.
+
+## Initial two-label preview
 
 The supplied archive contained 2,521 photos. Removing 210 exact duplicates left 2,311. A stratified 80/20 split assigned 1,849 to training and 462 to the held-out test. Twenty-one near-duplicate groups stayed within one partition. Both original user test uploads were reserved for the holdout. Collection and plant identifiers were unavailable.
 
