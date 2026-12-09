@@ -1,6 +1,6 @@
 # Smart Sugarcane Monitoring System — implementation specification
 
-**Status:** MVP implementation specification, revision 0.6. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.\
+**Status:** MVP implementation specification, revision 0.7. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.\
 **Canonical repository location:** `/specs.md` at the repository root.
 
 ## 1. Instructions for every implementation session
@@ -13,19 +13,19 @@
 
 ## 2. Product and scope
 
-A farmer-facing dashboard accepts still images for crop monitoring and disease detection, plus recorded videos for elephant intrusion detection. Farmers can take a plant photo with an existing device or select an existing photo. The system analyzes submitted files. Dedicated sensors, installed cameras, live streams and field equipment are outside the scope.
+A farmer-facing dashboard accepts still images for crop monitoring and disease detection. Live elephant monitoring uses the camera of the phone or device that opens the app. Dedicated sensors, installed cameras and field equipment remain outside the scope.
 
-Prioritize D1 and E1. The first demo must show a healthy, named disease or inconclusive result from a sugarcane photo, a short action for a supported disease, and a persistent dashboard alert from a positive recorded elephant video. Crop monitoring remains in the project after these core flows.
+Prioritize D1 and E1. The first demo must show a healthy, named disease or inconclusive result from a sugarcane photo, a short action for a supported disease, and a persistent dashboard alert and audible alarm from a positive live camera frame. Crop monitoring remains in the project after these core flows.
 
 | ID | MVP capability | User outcome |
 | --- | --- | --- |
 | C1 | Take or upload a crop photo and locate the main sugarcane plant or leaf with OpenCV | Review the highlighted region and compare dated photos for the same field or plant |
-| E1 | Upload recorded farm video and run YOLO with OpenCV | View an annotated video with elephant boxes and a timestamped alert if elephants were detected |
+| E1 | Monitor phone camera frames using YOLO and OpenCV | View the live feed with elephant boxes and receive an audible, timestamped alert |
 | D1 | Take or upload a sugarcane photo, locate and highlight the plant or leaf with OpenCV, then classify the detected region using a pretrained model | See whether the plant appears healthy, has a named supported disease with one short treatment or management action, or needs a clearer photo or expert review |
 | H1 | Browse previous analyses and alerts | Reopen results, see processing status and retry eligible failed jobs |
-| U1 | Use one responsive dashboard | Complete the three upload workflows with clear instructions, feedback and readable results |
+| U1 | Use one responsive dashboard | Complete the photo and live camera workflows with clear instructions, feedback and readable results |
 
-Later work may include accounts and farm roles, cross-upload reporting, exports, external alerts and multi-language UI. Confirmed requirements take precedence over this provisional sequencing. Live monitoring and hardware are outside the product scope.
+Later work may include accounts and farm roles, cross-upload reporting, exports, external alerts and multi-language UI. Confirmed requirements take precedence over this provisional sequencing. Live monitoring uses an existing device camera.
 
 ## 3. Confirmed decisions and open questions
 
@@ -34,9 +34,9 @@ Later work may include accounts and farm roles, cross-upload reporting, exports,
 | Deployment and ownership | Confirmed: single user, localhost, no login | — |
 | Plant detection | Confirmed: use OpenCV to locate and highlight the plant or leaf in photos, then classify the detected region in the disease workflow | Validate detector accuracy on the intended photo framing. Use one visible bounding box for the main subject in the MVP. |
 | Plant image assets | A labeled dataset was reported. The supplied CSVs are measurement tables (§5). | Image files or dataset link, license, image-level classes, plant parts, source groups, and any boxes or masks. Trained weights have not been supplied. |
-| Video alerts | Confirmed: dashboard alerts after processing. Default to one per positive video. | — |
+| Elephant alerts | Confirmed: live camera, audible alarm and a saved dashboard alert for each detection episode. | Verify on the demo phone. |
 | Crop monitoring | Confirmed: photo capture/upload, plant highlighting and dated comparisons for the same field or plant | MVP UI default: choose Field or Plant, enter its identifier and confirm the capture date. |
-| Input formats | Confirmed: still photos for crop and disease analysis, recorded video for elephants | Verify photo capture on the devices used for the localhost demo. |
+| Input formats | Confirmed: still photos for crop and disease analysis and sampled live JPEG frames for elephant detection. | Verify camera access on the demo devices. |
 | AI integration | Confirmed: separate Python worker, with Node.js running the web API and job orchestration | Target CPU or GPU and performance budget |
 | Model sourcing | Confirmed: start with existing pretrained Hugging Face checkpoints and run inference locally. | Selected checkpoints and coverage in §8. Representative field photos and videos still need validation. |
 | Disease guidance | Confirmed: show a short treatment or management action for supported diseases. | Each published action needs a reviewed agronomic source. |
@@ -67,7 +67,7 @@ Browser → Express API → MongoDB
 | Feature | Accepted files | Provisional limits |
 | --- | --- | --- |
 | Crop | JPEG or PNG | 10 MiB, 20 megapixels decoded |
-| Intrusion | MP4 with a decodable video stream | 100 MiB, 5 minutes, 1920×1080 maximum decoded frame area |
+| Live camera frame | JPEG sampled from the browser camera | 384 KiB, 640 pixels per side |
 | Disease | JPEG or PNG | 10 MiB, 20 megapixels decoded |
 
 Every upload uses one multipart file part named `file`. Crop uploads also include the three text fields below. Stream to staging, enforce size while reading and verify type by signature and decoder. Reject invalid formats and corrupted media. Ignore client-provided paths and treat original basenames as display strings. Use decoded media dimensions and enforce runtime limits during decoding. Do not fetch URLs from uploads or serve unvalidated worker paths.
@@ -88,12 +88,12 @@ Every upload uses one multipart file part named `file`. Crop uploads also includ
 
 The files are reference material from the earlier measurement-based proposal. They supply no image paths, disease labels or plant locations within images. Photo-based crop monitoring and disease model training require actual images. The MVP accepts photos for crop monitoring.
 
-### Elephant processing
+### Live elephant monitoring
 
-- Load the pinned Ultralytics YOLO11s COCO checkpoint in §8. Verify its runtime class map contains `elephant`. Use OpenCV to decode and annotate frames and YOLO11s for object detection, keeping only elephant boxes. Use model-defined NMS and a provisional confidence floor of 0.50, subject to validation. Record the actual thresholds and model version.
-- Annotate using the same frame coordinate space after reversing inference resizing. Clamp boxes to frame boundaries. Preserve the video timeline, using source timestamps for variable frame rate. Write a browser-playable H.264 MP4 using the approved encoding runtime. Audio may be omitted in the MVP. Fail the job if full annotation or final encoding fails.
-- Keep up to 60 representative detections ordered by time, using the highest-confidence box per five-second interval before applying the cap; store the first detection time independently. Store milliseconds from video start, confidence and normalized coordinates `[xMin,yMin,xMax,yMax]`. Use human-readable video offsets in the UI.
-- After successfully processing a video with at least one accepted detection, publish one persistent **Elephant detected** alert in the home dashboard and alerts page. Show the first video offset, analysis completion time and a link to the analysis. Refresh the dashboard alert list when processing completes or the dashboard becomes visible. A completed negative video displays “No elephant detected.” Dashboard alerts describe historical footage.
+- Request camera permission on the device displaying the preview. Prefer the phone's rear camera. The browser shows its direct media stream with normalized elephant boxes from sampled frames.
+- Send bounded JPEG samples one at a time to a local worker that keeps the pinned YOLO11s detector loaded during the camera session. Use model-defined NMS and a provisional confidence floor of 0.50.
+- On the first positive frame, show **Elephant detected**, play a sound and save a timestamped alert. After five seconds of sampled frames without an elephant, re-arm for the next sighting. Stop or an expired session releases the inference worker. Frames are held in memory during inference.
+- Existing recorded-video job results and alerts remain available in history.
 
 ### Shared OpenCV plant detection
 
@@ -128,7 +128,7 @@ Use ObjectId primary keys, UTC timestamps, integer milliseconds for video offset
 | `assets` | `_id, storageKey, displayName, mediaType, byteSize, sha256, purpose, state, createdAt`; optional `jobId` and `mediaInfo`. Purpose is `input`, `photo_preview` or `annotated_video`. State is staging or ready. | Unique storageKey, jobId |
 | `jobs` | `_id, kind, inputAssetId, status, attempt, nextRunAt, createdAt, updatedAt`; optional `progressPct, startedAt, finishedAt, leaseToken, leaseUntil, modelVersion, error, idempotencyKey, requestHash, cropInput` | `(status,nextRunAt,createdAt)`, `(status,leaseUntil)`, `(createdAt desc,_id desc)`, `(kind,createdAt desc,_id desc)`, partial unique idempotencyKey, crop observation index below |
 | `results` | `_id, jobId, kind, schemaVersion, summary, createdAt` | Unique jobId |
-| `alerts` | `_id, jobId, kind: elephant_detected, firstDetectionMs, createdAt`; optional `acknowledgedAt` | Unique jobId, `(createdAt desc,_id desc)` |
+| `alerts` | `_id, kind: elephant_detected, createdAt`; live alerts include `source: live_camera, modelVersion`. Archived video alerts include `jobId, firstDetectionMs`. `acknowledgedAt` is optional. | Partial unique index on recorded job IDs, `(createdAt desc,_id desc)` |
 
 For crop jobs, require `cropInput: {subjectType, subjectId, captureDate}`. Omit it for other kinds. Index `(kind, status, cropInput.subjectType, cropInput.subjectId, cropInput.captureDate desc, _id desc)` for crop observation queries. Dates remain calendar strings. Use the result and preview asset references from the existing job and result records for comparisons.
 
@@ -137,7 +137,7 @@ For both photo workflows, `plantRegion` is null when no region is usable. Otherw
 Result summaries by kind:
 
 - `crop` — `outcome, reasonCode, plantRegion, previewAssetId`. Outcome is `detected` or `inconclusive`. Reason is null for a detection, otherwise `NO_PLANT_DETECTED` or `UNSUITABLE_IMAGE`. Plant region is null for an inconclusive result.
-- `intrusion` — `detected, firstDetectionMs, durationMs, annotatedAssetId, confidenceThreshold, samples[]`. `firstDetectionMs` is null for negative results. Each sample has `timeMs, score, box`.
+- Archived `intrusion` — `detected, firstDetectionMs, durationMs, annotatedAssetId, confidenceThreshold, samples[]`. `firstDetectionMs` is null for negative results. Each sample has `timeMs, score, box`.
 - `disease` — `outcome, label, score, reasonCode, plantRegion, previewAssetId, guidance`. `outcome` is `healthy`, `disease_detected` or `inconclusive`. `label` is `healthy` for a healthy result, the canonical disease ID for a disease result and null for inconclusive. Classifier `score` is null when classification did not run. `reasonCode` is null for conclusive outcomes and one of `NO_PLANT_DETECTED`, `LOW_CONFIDENCE`, `UNSUITABLE_IMAGE` or `UNSUPPORTED_CLASS` for inconclusive outcomes. `guidance` is required for a disease result and null otherwise. Store `{text,sourceUrl,contentVersion}` as a snapshot. Record the pinned detection/classification pipeline version on the job.
 
 Jobs have kinds `crop | intrusion | disease` and states `queued | running | succeeded | failed | deleting`. Result presence is required for succeeded jobs and results are hidden before success. Job errors use `code, message, retryable` with optional bounded details.
@@ -151,7 +151,9 @@ Base URL is `/api/v1`. Requests and responses use JSON unless stated. Mutations 
 | GET `/health` | — | 200 with app, database, storage and per-model readiness; 503 if critical infrastructure is unavailable |
 | POST `/crop/uploads` | multipart `file, subjectType, subjectId, captureDate` | 202 with job summary and Location |
 | GET `/crop/observations` | required `subjectType, subjectId`; optional `from, to, cursor, limit` | 200 with `items, nextCursor` |
-| POST `/intrusion/uploads` | multipart | 202 with job summary and Location |
+| POST `/intrusion/live` | — | 201 with a temporary session ID |
+| POST `/intrusion/live/:id/frames` | JPEG request body | 200 with bounded elephant boxes and the active alert, if present |
+| DELETE `/intrusion/live/:id` | — | 204 when the camera session ends |
 | POST `/disease/uploads` | multipart | 202 with job summary and Location |
 | GET `/jobs` | optional `kind, status, cursor, limit` | 200 with `items, nextCursor` |
 | GET `/jobs/:id` | — | 200 with job detail and `result` or null |
@@ -161,7 +163,7 @@ Base URL is `/api/v1`. Requests and responses use JSON unless stated. Mutations 
 | GET `/alerts` | optional `acknowledged, cursor, limit` | 200 with `items, nextCursor` |
 | PATCH `/alerts/:id` | `{"acknowledged":true}` | 200 with updated alert; repeated requests preserve first timestamp |
 
-- Job summary fields are `id, kind, status, displayName, createdAt, updatedAt, startedAt, finishedAt, attempt, progressPct, error`. Detail adds `inputAssetId, modelVersion, cropInput, result`. A result exposes `kind, schemaVersion, summary, createdAt`. Alert DTO exposes `id, jobId, kind, firstDetectionMs, createdAt, acknowledgedAt`. Return null for unset optional public properties. Internal paths and leases stay private.
+- Job summary fields are `id, kind, status, displayName, createdAt, updatedAt, startedAt, finishedAt, attempt, progressPct, error`. Detail adds `inputAssetId, modelVersion, cropInput, result`. A result exposes `kind, schemaVersion, summary, createdAt`. Alert DTO exposes `id, kind, source, createdAt, acknowledgedAt` and nullable `jobId, firstDetectionMs` for archived video alerts. Return null for unset optional public properties. Internal paths and leases stay private.
 - Jobs and alerts use descending `createdAt, id` keyset pagination. Crop observations use descending `captureDate, jobId`. An observation exposes `jobId, subjectType, subjectId, captureDate, outcome, reasonCode, plantRegion, previewAssetId`. Bind opaque cursors to list type and normalized filters. Default page size 25, cap 100. Date bounds are inclusive. Return 400 for invalid dates or a reversed range.
 - Support an optional `Idempotency-Key` header up to 128 characters. Compare kind, file digest and normalized crop metadata on replays, return the original job and Location for identical requests and `409` for a mismatch. Clean up duplicate staged files.
 - Error envelope is `{"error":{"code":"...","message":"...","details":null,"requestId":"..."}}`. Synchronous status mapping includes 400 invalid request/cursor, 404 missing resource, 409 state/type/idempotency conflict, 413 oversized input, 415 unsupported type, 416 invalid byte range, 422 invalid decoded input, 429 upload saturation, 503 missing dependency/model. Asynchronous validation errors appear in the job detail, with `FAILED_VALIDATION` and bounded readable details. Use a generic 500 response with a correlating request ID.
@@ -228,7 +230,7 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 
 1. Build the MVP around the pretrained weights. Inventory the supplied or licensed validation images and clips, licenses, labels, class counts and source groups. Include healthy, diseased, out-of-scope and unsuitable photos. Use representative positive and negative videos. Separate threshold tuning from held-out evaluation and check for duplicate examples across the splits.
 2. For ConvNeXt, read the 11-class order from the pinned config and use the documented timm preprocessing for 224 × 224 RGB. Verify the IDs for Healthy (5), Smut (8) and Yellow Leaf (9). Translate these to `healthy`, `smut` and `yellow_leaf_disease` only after validation. Run selection over all model outputs. Map an unapproved top label to `UNSUPPORTED_CLASS` rather than re-ranking just enabled labels. Set and record class thresholds on validation data.
-3. Evaluate localization independently on close-ups and on crop monitoring photos. Record detection precision, recall and overlap with reviewed boxes. Evaluate the classifier on detector-produced crops so counts include failures anywhere in the pipeline. Report per-class metrics, false healthy results on symptomatic inputs, abstention, and latency. For elephants, measure both per-video alert outcomes and annotation quality. Recheck readiness and output on the target hardware.
+3. Evaluate localization independently on close-ups and on crop monitoring photos. Record detection precision, recall and overlap with reviewed boxes. Evaluate the classifier on detector-produced crops so counts include failures anywhere in the pipeline. Report per-class metrics, false healthy results on symptomatic inputs, abstention, and latency. For elephants, measure live detection latency, alert behavior and box alignment. Recheck readiness and output on the target hardware.
 4. Deliver the first demo with the selected classifier's validated Healthy class and supported disease labels with approved guidance. Red Rot coverage stays open. To claim all three original diseases, validate a pretrained model with all required labels or a validated multi-model decision rule. Skip parallel prediction voting by raw confidence. If suitable pretrained coverage remains unavailable, flag the gap for a scope decision before declaring those targets satisfied.
 5. Save a local manifest with repository, revision, filenames, checksums, runtimes, exact class order, preprocessing, accepted labels and thresholds. Store evaluation results, usage terms, fixture provenance and reproducible commands. Do not require model training for the first demo.
 
@@ -236,10 +238,10 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 
 | Route | Main content and actions |
 | --- | --- |
-| `/` | Three upload entry points, recent jobs and latest dashboard alerts |
+| `/` | Photo tools, live camera, recent jobs and latest dashboard alerts |
 | `/crop` | Take or select a photo, enter the field or plant identifier, confirm the date and submit |
 | `/crop/compare` | Pick a field or plant, browse dated crop observations and select two for comparison |
-| `/intrusion` | MP4 input, file limits and explanation of the recorded-video workflow |
+| `/intrusion` | Live phone camera, elephant boxes, Start/Stop monitoring and Test sound |
 | `/disease` | Take or select a photo, with supported input guidance, pipeline availability and an image preview |
 | `/history` | Paginated job records with kind and status filters |
 | `/history/:id` | Upload metadata, status, progress, type-specific result and retry/delete controls |
@@ -247,7 +249,7 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 
 - Standard flow is select, validate, submit, redirect to job detail and poll every two seconds while queued or running. Stop polling at terminal state, on unmount or when the page is hidden. Refresh immediately on return to a visible active tab. Distinguish upload progress and worker state. Show indeterminate progress when the worker cannot establish a reliable percentage.
 - Crop results show the highlighted photo or a reason a region could not be highlighted. Offer a link from the result into its field or plant comparison group. The comparison page shows dated thumbnails and a responsive two-photo view. Changing the group or dates resets the cursor and selected photos. Show an empty state or a prompt to add a second photo when needed.
-- Intrusion results include the annotated video with seek support, result status and sample offsets that jump to the corresponding video position. The first offset is shown independently of samples.
+- Live detection shows a banner, plays an audible alert and stores the alert in Alerts. Archived intrusion jobs retain their result videos and first detection offsets.
 - Disease results show the orientation-correct image and overlay the detected region in the same coordinate space. Display one of the three result states from §5 and the model score when available. For a named disease, place the one-line **What to do** action directly below the name, with a source link.
 - Use visible labels, keyboard-accessible navigation, mobile layouts and accessible status announcements. Pair each highlight with text indicating the detection outcome. Reserve destructive confirmation for permanent job deletion. Preserve filters in the URL where practical.
 
@@ -261,7 +263,7 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 | ID | Acceptance checks |
 | --- | --- |
 | C1 | Take a photo on a supported device and select an existing photo through the fallback picker. Submit two photos for the same field or plant with different dates and verify the dated comparison with aligned overlays. Cover another subject, two photos on the same date, invalid metadata, date filtering, image orientation, no usable plant and malformed or oversized images. |
-| E1 | Upload a real positive and negative clip using the pinned Hugging Face checkpoint. Positive footage plays with elephant boxes and exactly one alert on the dashboard, with the first detection time and link to the analysis. Verify persistence after refresh and restart. Negative footage produces no alert. Check invalid input, seeking and retry behavior. |
+| E1 | Start monitoring with camera permission. Test positive and negative camera streams using the pinned checkpoint. Verify the live preview, elephant boxes, saved alert, sound, rearming and release of the camera on Stop. Verify direct recorded uploads are unavailable and archived results still reopen. |
 | D1 | Upload a held-out healthy photo and require “No supported disease detected” with no treatment line. Upload a positive image for each enabled disease and require the expected name and one reviewed action of at most 12 words. Cover blurry and unsupported images, no detected region, corrupt input, EXIF rotation and missing models. Verify the supplied weights are the pinned checkpoint and record class coverage, performance and latency. |
 | H1 | Reopen prior results after restarting the app. Check history pagination, retry of a transient failure, crash recovery, stable alert acknowledgement and deletion cleanup. Verify partial results stay hidden during an interrupted publish. |
 | U1 | Complete all flows using a keyboard and in a narrow viewport. Confirm understandable errors, loading and empty states. |
@@ -270,7 +272,7 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 ## 11. Implementation order
 
 1. **Foundation.** Create the repository layout, local runtime, shared contracts, navigation, storage, API and job orchestration. Prepare the pinned pretrained models and real validation fixtures.
-2. **Core disease and elephant slices.** Implement photo localization, healthy and named disease outcomes, and the short guidance registry. Implement recorded-video annotation and persistent dashboard alerts. Run the D1 and E1 acceptance checks before completing crop comparison.
+2. **Core disease and elephant slices.** Implement photo localization, healthy and named disease outcomes, and the short guidance registry. Implement live camera monitoring, audible alarms and persistent dashboard alerts. Run the D1 and E1 acceptance checks before completing crop comparison.
 3. **Crop monitoring and history.** Reuse validated plant localization for photo capture, uploads, highlighting and dated comparison. Finish record browsing and the remaining project acceptance checks.
 4. **MVP release.** Document startup, validation metrics, enabled diseases and outstanding label coverage. Mark the originally requested disease targets complete only when coverage has actually been verified or the user has approved a scope change.
 
@@ -283,3 +285,4 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 
 - **0.5** — Approved dataset-tuned disease classification using an 80/20 split. Added the transfer-learning evaluation path in §8 for Healthy and Red Rot.
 - **0.6** — Approved Rust, Yellow Leaf and Mosaic in the dataset-tuned preview and retained the existing 80/20 split in §8.
+- **0.7** — Replaced new elephant video uploads with phone-camera monitoring, audible alarms and live alerts. Retained the recorded-video archive. Updated §§2–10.

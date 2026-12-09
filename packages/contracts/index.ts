@@ -75,7 +75,12 @@ export type JobSummary = {
 }
 export type JobDetail = JobSummary & { inputAssetId: string; modelVersion: string | null; cropInput: CropInput | null; result: Result | null }
 export type Observation = CropInput & CropSummary & { jobId: string }
-export type Alert = { id: string; jobId: string; kind: 'elephant_detected'; firstDetectionMs: number; createdAt: string; acknowledgedAt: string | null }
+export type Alert = {
+  id: string; jobId: string | null; kind: 'elephant_detected'; source: 'live_camera' | 'recorded_video';
+  firstDetectionMs: number | null; createdAt: string; acknowledgedAt: string | null;
+}
+export const liveDetection = z.object({ boxes: z.array(z.object({ box, score: unit })).max(20) })
+export type LiveFrame = z.infer<typeof liveDetection> & { alert: Alert | null }
 export type Page<T> = { items: T[]; nextCursor: string | null }
 export type Health = {
   app: 'ready'; database: 'ready' | 'unavailable'; storage: 'ready' | 'unavailable';

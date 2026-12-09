@@ -1,5 +1,11 @@
 # MVP validation and handoff
 
+## Live elephant camera
+
+Headless Chromium used the supplied elephant clip and the licensed cattle clip as camera inputs at a mobile viewport. The positive stream displayed the feed and an elephant outline, played one alarm for repeated positive frames, and persisted an acknowledgeable alert. The cattle stream produced no alarm or alert. Test sound, stopping the stream and releasing the camera passed. Physical phone camera and speaker behavior remain unverified.
+
+API integration checks verified JPEG limits, duplicate suppression, alert re-arming, one active session, alert persistence and explicit session closure. The deployed private preview passed a negative camera smoke test. The recorded upload endpoint returned 404, and the existing elephant alert and its archived job link remained accessible.
+
 ## Five-label preview
 
 The refit reused the original image embeddings and the byte-identical 80/20 split of 1,849 training photos and 462 test photos. The model head was reproducible. The five score thresholds were selected from three training folds before evaluating the held-out photos.

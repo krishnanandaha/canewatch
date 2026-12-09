@@ -6,11 +6,13 @@ import { createReadStream } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import { z } from 'zod'
-import { cropSchema, idSchema, kinds, kindSchema, statusSchema, type Alert, type Health,
+import { cropSchema, idSchema, kinds, kindSchema, statusSchema, type Health,
   type JobDetail, type JobSummary, type Kind, type Observation, type Result } from '../../packages/contracts/index.js'
-import { Alerts, Assets, Jobs, Results, connectDatabase, transaction, type AlertRecord, type JobRecord } from './db.js'
+import { Alerts, Assets, Jobs, Results, alertDto, connectDatabase, transaction, type AlertRecord, type JobRecord } from './db.js'
 import { enabledDiseaseLabels, modelReadiness, probeModels, startRunner, stopRunner } from './runner.js'
 import { assetPath, classifyFile, initStorage, promote, staging } from './storage.js'
+import { ApiError } from './errors.js'
+import { liveCamera, stopLiveCamera } from './live-camera.js'
 
 const app = express()
 const api = express.Router()
@@ -18,9 +20,6 @@ app.disable('x-powered-by')
 let storageReady = false
 let databaseReady = false
 
-class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) { super(message) }
-}
 const missing = () => new ApiError(404, 'NOT_FOUND', 'This record could not be found.')
 const conflict = (message: string) => new ApiError(409, 'CONFLICT', message)
 const date = (value?: Date) => value?.toISOString() ?? null
@@ -51,6 +50,7 @@ api.get('/health', (_req, res) => {
 api.use((_req, _res, next) => {
   next(databaseReady && storageReady ? undefined : new ApiError(503, 'DEPENDENCY_UNAVAILABLE', 'Local storage or database is unavailable.'))
 })
+api.use('/intrusion/live', liveCamera)
 
 function jobSummary(job: JobRecord, displayName: string): JobSummary {
   return { id: job._id.toHexString(), kind: job.kind, status: job.status, displayName,
@@ -64,9 +64,9 @@ async function summaryWithAsset(job: JobRecord) {
 }
 
 let uploading = 0
-function acceptUpload(kind: Kind) {
+function acceptUpload(kind: Exclude<Kind, 'intrusion'>) {
   const receive = multer({ dest: staging, limits: {
-    fileSize: (kind === 'intrusion' ? 100 : 10) * 1024 ** 2, files: 1,
+    fileSize: 10 * 1024 ** 2, files: 1,
     fields: kind === 'crop' ? 3 : 0, fieldSize: 256, parts: kind === 'crop' ? 5 : 2,
   } }).single('file')
   return (req: Request, res: Response, next: NextFunction) => {
@@ -77,7 +77,7 @@ function acceptUpload(kind: Kind) {
   }
 }
 
-for (const kind of kinds) {
+for (const kind of ['crop', 'disease'] as const) {
   api.post(`/${kind}/uploads`, acceptUpload(kind), async (req, res) => {
     if (!req.file) throw new ApiError(400, 'MISSING_FILE', 'Choose one file to upload.')
     const file = req.file
@@ -87,8 +87,8 @@ for (const kind of kinds) {
       const cropInput = kind === 'crop' ? cropSchema.strict().parse(req.body) : undefined
       const idempotencyKey = z.string().min(1).max(128).optional().parse(req.get('Idempotency-Key'))
       const mediaType = await classifyFile(file.path)
-      if (!mediaType || (mediaType === 'video/mp4') !== (kind === 'intrusion')) {
-        throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', kind === 'intrusion' ? 'Choose an MP4 video.' : 'Choose a JPEG or PNG photo.')
+      if (!mediaType || mediaType === 'video/mp4') {
+        throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Choose a JPEG or PNG photo.')
       }
       const jobId = new Types.ObjectId()
       const name = Array.from(basename(file.originalname.replaceAll('\\', '/')).replace(/[\x00-\x1f\x7f]/g, '')).slice(0, 180).join('') || 'Upload'
@@ -220,10 +220,6 @@ api.get('/crop/observations', async (req, res) => {
   })
 })
 
-const alertDto = (alert: AlertRecord): Alert => ({
-  id: alert._id.toHexString(), jobId: alert.jobId.toHexString(), kind: alert.kind,
-  firstDetectionMs: alert.firstDetectionMs, createdAt: date(alert.createdAt)!, acknowledgedAt: date(alert.acknowledgedAt),
-})
 api.get('/alerts', async (req, res) => {
   const { cursor, limit, acknowledged } = z.object({ ...pageSchema, acknowledged: z.enum(['true', 'false']).optional() }).strict().parse(req.query)
   const page = pagination('alerts', 'createdAt', { acknowledged }, cursor)
@@ -231,7 +227,7 @@ api.get('/alerts', async (req, res) => {
     { $match: { ...page.match, ...(acknowledged ? { acknowledgedAt: { $exists: acknowledged === 'true' } } : {}) } },
     { $sort: { createdAt: -1, _id: -1 } },
     { $lookup: { from: 'jobs', localField: 'jobId', foreignField: '_id', as: 'job' } },
-    { $match: { 'job.status': 'succeeded' } },
+    { $match: { $or: [{ source: 'live_camera' }, { 'job.status': 'succeeded' }] } },
     { $limit: limit + 1 },
   ])
   const alerts = entries.slice(0, limit)
@@ -244,7 +240,8 @@ api.patch('/alerts/:id', async (req, res) => {
   const id = objectId(req.params.id)
   const alert = await transaction(async session => {
     const entry = await Alerts.findById(id).session(session).lean()
-    if (!entry || !await Jobs.exists({ _id: entry.jobId, status: 'succeeded' }).session(session)) throw missing()
+    if (!entry || (entry.source !== 'live_camera' &&
+      (!entry.jobId || !await Jobs.exists({ _id: entry.jobId, status: 'succeeded' }).session(session)))) throw missing()
     if (entry.acknowledgedAt) return entry
     return Alerts.findByIdAndUpdate(id, { $set: { acknowledgedAt: new Date() } }, { session, returnDocument: 'after' }).orFail().lean()
   })
@@ -288,6 +285,7 @@ api.use((cause: unknown, _req: Request, res: Response, next: NextFunction) => {
   } else if (cause instanceof multer.MulterError) error = cause.code === 'LIMIT_FILE_SIZE'
     ? new ApiError(413, 'UPLOAD_TOO_LARGE', 'The file exceeds the upload limit.')
     : new ApiError(400, 'INVALID_MULTIPART', 'Send one file and the requested form fields.')
+  else if ((cause as { type?: string }).type === 'entity.too.large') error = new ApiError(413, 'UPLOAD_TOO_LARGE', 'The request exceeds the size limit.')
   else if (cause instanceof SyntaxError) error = new ApiError(400, 'INVALID_REQUEST', 'The request body could not be read.')
   else if ((cause as NodeJS.ErrnoException).code === 'ENOSPC') error = new ApiError(503, 'STORAGE_EXHAUSTED', 'Local storage is full.')
   if (error.status === 500) console.error(JSON.stringify({ event: 'request_error', requestId: res.locals.requestId, detail: (cause as Error).name }))
@@ -327,6 +325,7 @@ const server = app.listen(Number(process.env.API_PORT ?? 3000), process.env.API_
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, async () => {
   closed = true
   server.close()
+  stopLiveCamera()
   await stopRunner()
   await mongoose.disconnect()
 })

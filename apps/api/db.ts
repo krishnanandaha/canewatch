@@ -1,5 +1,5 @@
 import mongoose, { Schema, Types } from 'mongoose'
-import { kinds, statuses, type CropInput, type JobError, type Kind, type Result, type Status } from '../../packages/contracts/index.js'
+import { kinds, statuses, type Alert, type CropInput, type JobError, type Kind, type Result, type Status } from '../../packages/contracts/index.js'
 
 const objectId = Schema.Types.ObjectId
 const bare = { _id: false, versionKey: false } as const
@@ -35,8 +35,8 @@ interface ResultRecord {
   summary: Result['summary']; createdAt: Date;
 }
 export interface AlertRecord {
-  _id: Types.ObjectId; jobId: Types.ObjectId; kind: 'elephant_detected';
-  firstDetectionMs: number; createdAt: Date; acknowledgedAt?: Date;
+  _id: Types.ObjectId; jobId?: Types.ObjectId; kind: 'elephant_detected'; source?: Alert['source'];
+  firstDetectionMs?: number; createdAt: Date; acknowledgedAt?: Date; modelVersion?: string;
 }
 const jobSchema = new Schema<JobRecord>({
   kind: { type: String, enum: kinds, required: true }, inputAssetId: { type: objectId, required: true },
@@ -62,9 +62,11 @@ const resultSchema = new Schema<ResultRecord>({
   schemaVersion: Number, summary, createdAt: Date,
 }, { versionKey: false })
 const alertSchema = new Schema<AlertRecord>({
-  jobId: { type: objectId, unique: true, required: true }, kind: { type: String, enum: ['elephant_detected'] },
-  firstDetectionMs: Number, createdAt: Date, acknowledgedAt: Date,
+  jobId: objectId, kind: { type: String, enum: ['elephant_detected'], required: true },
+  source: { type: String, enum: ['live_camera', 'recorded_video'] },
+  firstDetectionMs: Number, createdAt: Date, acknowledgedAt: Date, modelVersion: String,
 }, { versionKey: false })
+alertSchema.index({ jobId: 1 }, { name: 'jobId_recorded', unique: true, partialFilterExpression: { jobId: { $type: 'objectId' } } })
 alertSchema.index({ createdAt: -1, _id: -1 })
 
 export const Jobs = mongoose.model('Job', jobSchema)
@@ -72,11 +74,26 @@ export const Assets = mongoose.model('Asset', assetSchema)
 export const Results = mongoose.model('Result', resultSchema)
 export const Alerts = mongoose.model('Alert', alertSchema)
 
+export function alertDto(alert: AlertRecord): Alert {
+  return {
+    id: alert._id.toHexString(), jobId: alert.jobId?.toHexString() ?? null, kind: alert.kind,
+    source: alert.source ?? 'recorded_video', firstDetectionMs: alert.firstDetectionMs ?? null,
+    createdAt: alert.createdAt.toISOString(), acknowledgedAt: alert.acknowledgedAt?.toISOString() ?? null,
+  }
+}
+
 export async function connectDatabase() {
   await mongoose.connect(process.env.MONGODB_URI ?? 'mongodb://127.0.0.1:27017/sugarcane?replicaSet=rs0', {
     serverSelectionTimeoutMS: 3500,
   })
   await Promise.all([Jobs.init(), Assets.init(), Results.init(), Alerts.init()])
+  const indexes = await Alerts.collection.indexes()
+  if (indexes.some(index => index.name === 'jobId_1' && index.unique && index.key.jobId === 1)) {
+    // The replacement index keeps recorded alerts unique and permits live alerts without jobs.
+    await Alerts.collection.dropIndex('jobId_1').catch((error: { code?: number }) => {
+      if (error.code !== 27) throw error
+    })
+  }
   await mongoose.connection.transaction(async session => { await Jobs.findOne().session(session) })
 }
 

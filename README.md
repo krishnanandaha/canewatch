@@ -1,6 +1,6 @@
 # CaneWatch
 
-A single-user sugarcane monitoring app. Upload a leaf photo to locate the region and run the pinned classifier, review elephant boxes and alerts from recorded footage, or compare dated crop photos. MongoDB stores jobs and results. Uploaded files and generated media stay under the local data directory.
+A single-user sugarcane monitoring app. Upload a leaf photo to locate the region and run the classifier, watch for elephants using your phone's live camera, or compare dated crop photos. MongoDB stores jobs, results and alerts. Uploaded photos and archived job media stay under the local data directory.
 
 ## Run locally
 
@@ -29,9 +29,15 @@ Open `http://127.0.0.1:3000/`. For frontend development, run `npm run dev` along
 | `DISEASE_MODEL` | `pinned` uses the original ConvNeXt. `tuned` uses a locally trained head for the frozen MobileNetV3 backbone. |
 | `ENABLED_DISEASE_LABELS` | Empty by default. The dataset-tuned preview uses `healthy,red_rot,rust,yellow,mosaic`. |
 
-Photo uploads accept JPEG and PNG up to 10 MiB and 20 decoded megapixels. Video uploads accept MP4 up to 100 MiB, 5 minutes and a frame area of 1920×1080. A single job runs at a time, with up to three attempts for retryable failures. Acknowledged alerts remain in history. Deleting an analysis removes its media and linked alert.
+Photo uploads accept JPEG and PNG up to 10 MiB and 20 decoded megapixels. A single job runs at a time, with up to three attempts for retryable failures. Acknowledged alerts remain in history. Deleting an analysis removes its media and linked alert.
 
-`GET /api/v1/health` reports local infrastructure and per-workflow readiness. If a checkpoint is missing, run model setup and restart the process. Previous results remain accessible. The worker loads local artifacts only. It writes H.264 video with source presentation timestamps and uses OpenCV for frame annotation, photo normalization and region geometry. PyAV decodes and encodes video to retain variable frame timing.
+`GET /api/v1/health` reports local infrastructure and per-workflow readiness. If a checkpoint is missing, run model setup and restart the process. Archived recorded-video results remain available in History.
+
+## Live elephant camera
+
+Open **Live camera** on your phone over the HTTPS preview. Tap **Start monitoring**, allow camera access and use **Test sound** to check the phone's media volume. The page shows the feed, outlines detected elephants and plays one alarm per sighting. Keep the page open while monitoring. **Stop monitoring** releases the camera.
+
+One active camera sends JPEG samples of up to 384 KiB and 640 pixels per side. The local YOLO worker stays loaded for the session. A five-second observed clear period re-arms the alarm, and 45 seconds of inactivity ends the session. Live frames are processed in memory. Saved alerts store timestamps and a detector revision.
 
 ## Model evaluation
 

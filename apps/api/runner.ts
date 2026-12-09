@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -73,22 +73,31 @@ function jobError(code: string, attempt: number, message?: string): JobError {
   return { code, message: message || messages[code], retryable: attempt < 3 && !['FAILED_VALIDATION', 'MODEL_UNAVAILABLE'].includes(code) }
 }
 
-function runWorker(argument: string, maxMs: number) {
-  const timerStop = () => {
-    if (child.pid) {
-      try { process.kill(-child.pid, 'SIGKILL') }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error('Worker termination failed') }
-    }
+export function killWorker(child: ChildProcess) {
+  if (child.pid && child.exitCode === null && child.signalCode === null) {
+    try { process.kill(-child.pid, 'SIGKILL') }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error('Worker termination failed') }
   }
-  const child = spawn(python, [worker, argument], {
-    detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+}
+
+export function spawnWorker(argument: string, readInput = false) {
+  const options = {
+    detached: true,
     env: {
       PATH: process.env.PATH, LANG: 'C.UTF-8', SUGARCANE_DATA_ROOT: dataRoot,
       DISEASE_MODEL: diseaseModel,
       YOLO_CONFIG_DIR: join(dataRoot, 'yolo'), MPLCONFIGDIR: join(dataRoot, 'matplotlib'),
       OMP_NUM_THREADS: '3', OPENBLAS_NUM_THREADS: '1', PYTHONUNBUFFERED: '1',
     },
-  })
+  }
+  return readInput
+    ? spawn(python, [worker, argument], { ...options, stdio: ['pipe', 'pipe', 'pipe'] })
+    : spawn(python, [worker, argument], { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
+}
+
+function runWorker(argument: string, maxMs: number) {
+  const child = spawnWorker(argument)
+  const timerStop = () => killWorker(child)
   let timedOut = false
   let stdout = ''
   const done = new Promise<{ code: number | null; timedOut: boolean; stdout: string }>((done, reject) => {

@@ -1,4 +1,4 @@
-"""Local, version 1 JSON worker for uploaded photos and video."""
+"""Local inference for media jobs and live camera frames."""
 from functools import lru_cache
 import json
 import os
@@ -198,6 +198,61 @@ def elephant_id(model):
     return match[0]
 
 
+def elephant_boxes(model, target_class, image, maximum=300):
+    pin = PINS["elephant"]
+    height, width = image.shape[:2]
+    boxes = model.predict(image, classes=[target_class], conf=pin["confidence"], iou=pin["iou"],
+                          device="cpu", imgsz=640, max_det=maximum, verbose=False)[0].boxes
+    for row, score in zip(boxes.xyxy.tolist(), boxes.conf.tolist()):
+        x1, y1, x2, y2 = box_coordinates(row, width, height)
+        if x2 > x1 and y2 > y1:
+            yield (x1, y1, x2, y2), score
+
+
+def camera_image(raw):
+    from io import BytesIO
+    from PIL import Image
+    import cv2
+    import numpy as np
+
+    try:
+        with Image.open(BytesIO(raw), formats=["JPEG"]) as header:
+            if max(header.size) > 640:
+                raise InvalidMedia("Camera frames must be at most 640 pixels on each side.")
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise InvalidMedia("Invalid camera JPEG") from exc
+    image = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+    if image is None or max(image.shape[:2]) > 640:
+        raise InvalidMedia("Invalid camera JPEG")
+    return image
+
+
+def live_camera():
+    from base64 import b64decode
+    from contextlib import redirect_stdout
+    import torch
+
+    with redirect_stdout(sys.stderr):
+        check_weights(["elephant"])
+        model = yolo("elephant")
+        target_class = elephant_id(model)
+        model.model.fuse(verbose=False)
+        model.model.to(memory_format=torch.channels_last)
+    while line := sys.stdin.buffer.readline(524_289):
+        if not line.endswith(b"\n"):
+            return
+        try:
+            image = camera_image(b64decode(line[:-1], validate=True))
+        except (InvalidMedia, ValueError):
+            print('{"error":"invalid_frame"}', flush=True)
+            continue
+        height, width = image.shape[:2]
+        with redirect_stdout(sys.stderr):
+            boxes = [{"box": [x1 / width, y1 / height, x2 / width, y2 / height], "score": score}
+                     for (x1, y1, x2, y2), score in elephant_boxes(model, target_class, image, maximum=20)]
+        print(json.dumps({"boxes": boxes}, allow_nan=False), flush=True)
+
+
 def video(path, output):
     from fractions import Fraction
     import av
@@ -261,12 +316,7 @@ def video(path, output):
                     encoder.codec_context.time_base = time_base
                 elif (encoder.width, encoder.height) != (width + width % 2, height + height % 2):
                     raise InvalidMedia("The MP4 changes display orientation.")
-                boxes = model.predict(image, classes=[target_class], conf=threshold, iou=PINS["elephant"]["iou"],
-                                      device="cpu", imgsz=640, verbose=False)[0].boxes
-                for row, confidence in zip(boxes.xyxy.tolist(), boxes.conf.tolist()):
-                    x1, y1, x2, y2 = box_coordinates(row, width, height)
-                    if x2 <= x1 or y2 <= y1:
-                        continue
+                for (x1, y1, x2, y2), confidence in elephant_boxes(model, target_class, image):
                     cv2.rectangle(image, (x1, y1), (min(x2, width - 1), min(y2, height - 1)), (60, 225, 244), 3)
                     cv2.putText(image, f"Elephant {confidence:.0%}", (x1, max(22, y1 - 6)),
                                 cv2.FONT_HERSHEY_SIMPLEX, 0.65, (60, 225, 244), 2, cv2.LINE_AA)
@@ -339,6 +389,9 @@ def main():
     torch.set_num_threads(min(3, os.cpu_count() or 1))
     if sys.argv[1] == "--probe":
         probe()
+        return
+    if sys.argv[1] == "--live":
+        live_camera()
         return
     request_path = Path(sys.argv[1]).resolve(strict=True)
     staged = Path(os.environ["SUGARCANE_DATA_ROOT"]).resolve(strict=True)

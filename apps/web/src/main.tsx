@@ -5,13 +5,14 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, Bell, Camera, Check, ChevronRig
   Files, GitCompareArrows, History, House, Leaf, ScanLine, Sprout, UploadCloud, Video } from 'lucide-react'
 import { diseaseNames, kinds, type Alert, type Health, type JobDetail, type JobSummary, type Kind,
   type Observation, type Page, type PlantRegion, type Result } from '../../../packages/contracts/index'
+import { LiveCamera } from './live-camera'
 import './style.css'
 
 const paths = {
   disease: { name: 'Disease diagnosis', short: 'Diagnosis', action: 'Check a leaf', icon: ScanLine, style: 'mint',
     text: 'Check a sugarcane leaf for visible signs of supported diseases.' },
-  intrusion: { name: 'Elephant detection', short: 'Elephant video', action: 'Review a video', icon: Video, style: 'sand',
-    text: 'Review recorded footage for elephants and receive a dashboard alert.' },
+  intrusion: { name: 'Elephant detection', short: 'Live camera', action: 'Open live camera', icon: Video, style: 'sand',
+    text: 'Monitor your camera feed and hear an alert when an elephant is detected.' },
   crop: { name: 'Crop monitoring', short: 'Crop photos', action: 'Add a crop photo', icon: Sprout, style: 'lime',
     text: 'Save dated plant photos and compare the same field or plant over time.' },
 }
@@ -97,17 +98,19 @@ function JobRows({ jobs }: { jobs: JobSummary[] }) {
       <span className="row-name"><strong>{job.displayName}</strong><small>{item.name} · {timestamp(job.createdAt)}</small></span>
       <Pill job={job} /><ChevronRight size={17} className="row-arrow" />
     </Link></li>
-  })}</ul> : <Empty>No analyses yet. Start with a photo or a recorded video.</Empty>
+  })}</ul> : <Empty>No analyses yet. Add a photo to get started.</Empty>
 }
 function AlertRows({ alerts, acknowledge }: { alerts: Alert[]; acknowledge?: (id: string) => void }) {
   return alerts.length ? <ul className="rows">{alerts.map(alert =>
     <li key={alert.id} className="alert-row">
       <span className="icon-tile small sand"><Bell size={17} /></span>
-      <Link to={'/history/' + alert.jobId} className="row-name"><strong>Elephant detected</strong>
-        <small>{offset(alert.firstDetectionMs)} into footage · {timestamp(alert.createdAt)}</small></Link>
+      {alert.jobId && alert.firstDetectionMs !== null
+        ? <Link to={'/history/' + alert.jobId} className="row-name"><strong>Elephant detected</strong>
+          <small>{offset(alert.firstDetectionMs)} into footage · {timestamp(alert.createdAt)}</small></Link>
+        : <div className="row-name"><strong>Elephant detected</strong><small>Live camera · {timestamp(alert.createdAt)}</small></div>}
       {alert.acknowledgedAt ? <span className="pill status-succeeded">Acknowledged</span> : acknowledge ?
         <button className="button quiet" onClick={() => acknowledge(alert.id)}><Check size={16} /> Acknowledge</button> :
-        <Link aria-label="View elephant analysis" to={'/history/' + alert.jobId}><ChevronRight size={18} /></Link>}
+        alert.jobId ? <Link aria-label="View elephant analysis" to={'/history/' + alert.jobId}><ChevronRight size={18} /></Link> : null}
     </li>)}</ul> : <Empty icon={Bell}>No elephant alerts in this view.</Empty>
 }
 function Home() {
@@ -118,12 +121,12 @@ function Home() {
       <div className="hero-content">
         <span className="hero-kicker"><Sprout size={16} /> Sugarcane monitoring</span>
         <h1 id="hero-title">A closer look<br />at your crops.</h1>
-        <p>Check a leaf, review elephant footage, and follow changes in your fields.</p>
+        <p>Check a leaf, watch for elephants live, and follow changes in your fields.</p>
         <Link className="button hero-button" to="/disease">Check a leaf <ArrowRight size={18} /></Link>
       </div>
     </section>
     <section className="section" aria-labelledby="analysis-title">
-      <div className="section-heading"><h2 id="analysis-title">Start an analysis</h2><Link className="text-link" to="/crop/compare"><GitCompareArrows size={16} /> Compare photos</Link></div>
+      <div className="section-heading"><h2 id="analysis-title">Monitoring tools</h2><Link className="text-link" to="/crop/compare"><GitCompareArrows size={16} /> Compare photos</Link></div>
       <div className="workflow-grid">{kinds.map(kind => {
         const item = paths[kind]
         return <Link className="workflow-card" key={kind} to={'/' + kind}>
@@ -142,7 +145,7 @@ function Home() {
   </>
 }
 
-function sendUpload(kind: Kind, data: FormData, key: string, progress: (value: number) => void) {
+function sendUpload(kind: 'crop' | 'disease', data: FormData, key: string, progress: (value: number) => void) {
   return new Promise<JobSummary>((done, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', endpoint + '/' + kind + '/uploads')
@@ -155,14 +158,13 @@ function sendUpload(kind: Kind, data: FormData, key: string, progress: (value: n
     xhr.send(data)
   })
 }
-function Upload({ kind }: { kind: Kind }) {
+function Upload({ kind }: { kind: 'crop' | 'disease' }) {
   const item = paths[kind]
   const health = useResource<Health>('/health', 5000)
   const ready = health.data?.models[kind]
   const reportedLabels = health.data?.enabledDiseaseLabels.map(label => label === 'healthy' ? 'Healthy' : diseaseNames[label])
   const nav = useNavigate()
   const compare = kind === 'crop'
-  const isVideo = kind === 'intrusion'
   const [file, setFile] = useState<File>()
   const [preview, setPreview] = useState('')
   const [error, setError] = useState('')
@@ -171,24 +173,23 @@ function Upload({ kind }: { kind: Kind }) {
   const [drag, setDrag] = useState(false)
   const camera = useRef<HTMLInputElement>(null)
   const idempotency = useRef<{ body: string; key: string }>(null)
-  const accept = isVideo ? 'video/mp4,.mp4' : 'image/jpeg,image/png,.jpg,.jpeg,.png'
+  const accept = 'image/jpeg,image/png,.jpg,.jpeg,.png'
   useEffect(() => {
-    if (!file || isVideo) { setPreview(''); return }
+    if (!file) { setPreview(''); return }
     const url = URL.createObjectURL(file)
     setPreview(url)
     return () => URL.revokeObjectURL(url)
-  }, [file, isVideo])
+  }, [file])
 
   function choose(selected: File | undefined) {
     if (!selected || progress !== null) return
     setError('')
     setFile(undefined)
     idempotency.current = null
-    if (!(isVideo ? /\.mp4$/i : /\.(png|jpe?g)$/i).test(selected.name) &&
-      !(isVideo ? ['video/mp4'] : ['image/jpeg', 'image/png']).includes(selected.type)) {
-      setError(isVideo ? 'Choose an MP4 file.' : 'Choose a JPEG or PNG photo.')
-    } else if (selected.size > (isVideo ? 100 : 10) * 1024 ** 2) {
-      setError(isVideo ? 'The video must be 100 MiB or smaller.' : 'The photo must be 10 MiB or smaller.')
+    if (!/\.(png|jpe?g)$/i.test(selected.name) && !['image/jpeg', 'image/png'].includes(selected.type)) {
+      setError('Choose a JPEG or PNG photo.')
+    } else if (selected.size > 10 * 1024 ** 2) {
+      setError('The photo must be 10 MiB or smaller.')
     } else setFile(selected)
   }
 
@@ -212,7 +213,7 @@ function Upload({ kind }: { kind: Kind }) {
     <Heading title={item.name} action={compare && <Link className="button secondary" to="/crop/compare"><GitCompareArrows size={17} /> Compare photos</Link>}>{item.text}</Heading>
     <div className="upload-layout">
       <form className="panel form-panel" onSubmit={submit}>
-        <h2>{isVideo ? 'Recorded video' : 'Sugarcane photo'}</h2>
+        <h2>Sugarcane photo</h2>
         {compare && <div className="form-grid">
           <label>Subject type<select name="subjectType"><option value="field">Field</option><option value="plant">Plant</option></select></label>
           <label>Subject identifier<input name="subjectId" maxLength={64} placeholder="e.g. North field" required /></label>
@@ -221,16 +222,16 @@ function Upload({ kind }: { kind: Kind }) {
         <div className={'dropzone' + (drag ? ' dragging' : '')} onDragOver={event => { event.preventDefault(); setDrag(true) }}
           onDragLeave={() => setDrag(false)} onDrop={event => { event.preventDefault(); setDrag(false); choose(event.dataTransfer.files[0]) }}>
           {preview ? <img className="upload-preview" src={preview} alt="Selected photo preview" /> : <UploadCloud size={30} />}
-          <strong>{file ? file.name : isVideo ? 'Choose or drop a video' : 'Choose or drop a photo'}</strong>
-          <small>{isVideo ? 'MP4 · 100 MiB · 5 min · up to 1080p' : 'JPEG or PNG · 10 MiB · 20 megapixels'}</small>
+          <strong>{file ? file.name : 'Choose or drop a photo'}</strong>
+          <small>JPEG or PNG · 10 MiB · 20 megapixels</small>
           <label className="button secondary picker">{file ? 'Replace file' : 'Browse files'}
-            <input data-testid="file-picker" type="file" aria-label={isVideo ? 'Choose video file' : 'Choose photo file'} accept={accept}
+            <input data-testid="file-picker" type="file" aria-label="Choose photo file" accept={accept}
               disabled={progress !== null} onChange={event => { choose(event.target.files?.[0]); event.target.value = '' }} />
           </label>
         </div>
-        {!isVideo && <><input type="file" hidden accept={accept} capture="environment" ref={camera}
+        <input type="file" hidden accept={accept} capture="environment" ref={camera}
           onChange={event => { choose(event.target.files?.[0]); event.target.value = '' }} />
-          <button type="button" className="button quiet camera" disabled={progress !== null} onClick={() => camera.current?.click()}><Camera size={17} /> Take a photo</button></>}
+        <button type="button" className="button quiet camera" disabled={progress !== null} onClick={() => camera.current?.click()}><Camera size={17} /> Take a photo</button>
         <ErrorLine>{error || health.error}</ErrorLine>
         {ready && !ready.ready && <p className="notice" role="status">{ready.message}</p>}
         <div className="submit-row"><button className="button primary" type="submit" disabled={!file || !ready?.ready || progress !== null}>
@@ -238,15 +239,23 @@ function Upload({ kind }: { kind: Kind }) {
         </button>{progress !== null && <progress aria-label="Upload progress" value={progress} max={100} />}</div>
       </form>
       <aside className="panel help-panel"><span className={'icon-tile ' + item.style}><item.icon size={22} /></span>
-        <h2>{isVideo ? 'About video alerts' : 'For a clearer result'}</h2>
-        {isVideo ? <p>An alert appears after analysis if the model finds an elephant. Open it to see the boxed footage and first detection time.</p> :
-          <ul><li>Frame one sugarcane leaf in daylight.</li><li>Hold the camera steady and keep the leaf sharp.</li>
-            <li>{compare ? 'Use a similar angle, distance and lighting for each comparison.' : 'Include the visible symptoms in the photo.'}</li></ul>}
+        <h2>For a clearer result</h2>
+        <ul><li>Frame one sugarcane leaf in daylight.</li><li>Hold the camera steady and keep the leaf sharp.</li>
+          <li>{compare ? 'Use a similar angle, distance and lighting for each comparison.' : 'Include the visible symptoms in the photo.'}</li></ul>
         {kind === 'disease' && reportedLabels && <p className="subtle">{reportedLabels.length ?
           'This preview can report ' + new Intl.ListFormat('en').format(reportedLabels) + '. Use a clear photo of the affected leaf.' :
           'Disease labels are still in validation. You can review the highlighted leaf, and diagnosis results will be inconclusive in this preview.'}</p>}
       </aside>
     </div>
+  </>
+}
+
+function CameraPage() {
+  const health = useResource<Health>('/health', 5000)
+  return <>
+    <Link className="text-link back" to="/"><ArrowLeft size={16} /> Dashboard</Link>
+    <Heading title="Live elephant detection">Open this page on your phone and allow camera access to start monitoring.</Heading>
+    <LiveCamera ready={health.data?.models.intrusion} healthError={health.error} request={request} />
   </>
 }
 
@@ -406,7 +415,7 @@ function AlertsPage() {
     } catch (cause) { setError(message(cause)) }
   }
   return <>
-    <Heading title="Elephant alerts">Review detections from recorded footage and acknowledge alerts you’ve seen.</Heading>
+    <Heading title="Elephant alerts">Review elephant detections and acknowledge alerts you’ve seen.</Heading>
     <div className="filters"><label>Alert status<select value={acknowledged} onChange={event =>
       setFilters(event.target.value ? { acknowledged: event.target.value } : {})}>
       <option value="">All alerts</option><option value="false">Unacknowledged</option><option value="true">Acknowledged</option>
@@ -483,7 +492,7 @@ function Compare() {
 }
 
 const navigation = [
-  ['/', 'Overview', House], ['/disease', 'Diagnosis', ScanLine], ['/intrusion', 'Elephant video', Video],
+  ['/', 'Overview', House], ['/disease', 'Diagnosis', ScanLine], ['/intrusion', 'Live camera', Video],
   ['/crop', 'Crop photos', Sprout], ['/history', 'History', History], ['/alerts', 'Alerts', Bell],
 ] as const
 function App() {
@@ -502,7 +511,9 @@ function App() {
     <main id="main" className="main-content" key={location.pathname} tabIndex={-1}>
       <Routes>
         <Route path="/" element={<Home />} />
-        {kinds.map(kind => <Route key={kind} path={'/' + kind} element={<Upload kind={kind} />} />)}
+        <Route path="/disease" element={<Upload kind="disease" />} />
+        <Route path="/crop" element={<Upload kind="crop" />} />
+        <Route path="/intrusion" element={<CameraPage />} />
         <Route path="/crop/compare" element={<Compare />} />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/history/:id" element={<Detail />} />
