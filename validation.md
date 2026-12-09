@@ -21,6 +21,12 @@ The supplied archive contained 2,521 images in five folders. Healthy had 522, Re
 
 The remaining two photos were labeled Mosaic in the archive, and the pipeline called both Yellow Leaf Disease at the provisional threshold. The pipeline localized 67 of 71 photos. It abstained on 69 of 71 and surfaced zero false Healthy calls. There were no exact duplicate files in the sample, and median per-image processing time was 2.7 seconds in the evaluation process on the Cloud CPU. Healthy, Smut and Yellow Leaf Disease labels remain disabled in the private preview. Red Rot is outside the selected classifier's supported label set. Validation on an independent set with reviewed labels, plant boxes, source groups and distant elephants remains open.
 
+## Follow-up disease results
+
+Re-running the saved leaf regions reproduced Mosaic Virus at 64.5% for the Healthy test photo and Brown Spot at 95.2% for the Red Rot test photo. Resizing the crops directly and testing the full photos also returned unsupported top classes for both examples. The result page keeps these outcomes inconclusive and shows the score under Model details. Headless Chromium verified the change on both saved records.
+
+The pinned Red Rot candidate's model card identifies the [Kaggle Sugarcane Leaf Disease Dataset](https://www.kaggle.com/datasets/nirmalsankalana/sugarcane-leaf-disease-dataset) as its training source. The first six Kaggle file entries matched filenames and byte sizes in the supplied archive. These examples cannot establish independent performance for that candidate. [Candidate model card](https://huggingface.co/rmezapi/sugarcane-diagnosis-swin-tiny/blob/6ffd780792a79d731c1a865a6f93569c8c3169d5/README.md)
+
 ## Fixture provenance
 
 - Label pilot and crop comparison used private images from the supplied Sugarcane Leaf Disease Dataset archive. The test field and its two capture dates were entered for comparison testing.

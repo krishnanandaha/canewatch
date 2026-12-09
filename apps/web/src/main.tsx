@@ -20,7 +20,7 @@ const reasons: Record<string, string> = {
   NO_PLANT_DETECTED: 'We couldn’t locate a usable sugarcane leaf. Move closer and photograph one leaf in good light.',
   UNSUITABLE_IMAGE: 'The photo is too small or lacks detail. Retake it in daylight and keep the leaf in focus.',
   LOW_CONFIDENCE: 'The model did not find a clear match. Try a sharper photo or ask your local extension office.',
-  UNSUPPORTED_CLASS: 'This image did not match a supported result. Ask your local extension office to review the symptoms.',
+  UNSUPPORTED_CLASS: 'The model’s strongest match was outside the validated results. If you see symptoms, ask your local extension office to review the photo.',
 }
 const endpoint = '/api/v1'
 const media = (id: string) => endpoint + '/assets/' + id
@@ -241,9 +241,9 @@ function Upload({ kind }: { kind: Kind }) {
         {isVideo ? <p>An alert appears after analysis if the model finds an elephant. Open it to see the boxed footage and first detection time.</p> :
           <ul><li>Frame one sugarcane leaf in daylight.</li><li>Hold the camera steady and keep the leaf sharp.</li>
             <li>{compare ? 'Use a similar angle, distance and lighting for each comparison.' : 'Include the visible symptoms in the photo.'}</li></ul>}
-        {kind === 'disease' && <p className="subtle">{health.data?.enabledDiseaseLabels.length ?
+        {kind === 'disease' && health.data && <p className="subtle">{health.data.enabledDiseaseLabels.length ?
           'Results describe visible symptoms in this photo. Red Rot coverage is pending.' :
-          'Disease labels are in validation. Photos can be analyzed and the leaf region reviewed.'}</p>}
+          'Disease labels are still in validation. You can review the highlighted leaf, and diagnosis results will be inconclusive in this preview.'}</p>}
       </aside>
     </div>
   </>
@@ -290,7 +290,8 @@ function JobResult({ result, crop }: { result: Result; crop: JobDetail['cropInpu
       {result.kind === 'disease' && result.summary.guidance && <p><strong>What to do</strong> · {result.summary.guidance.text}{' '}
         <a href={result.summary.guidance.sourceUrl} target="_blank" rel="noreferrer">Source</a></p>}
       {detail.reasonCode && <p>{reasons[detail.reasonCode]}</p>}
-      {result.kind === 'disease' && result.summary.score !== null && <p>Classifier score {percent(result.summary.score)}</p>}
+      {result.kind === 'disease' && result.summary.outcome !== 'inconclusive' && result.summary.score !== null &&
+        <p>Classifier score {percent(result.summary.score)}</p>}
       {crop && <p>{calendarDate(crop.captureDate)} · {crop.subjectType === 'field' ? 'Field' : 'Plant'} {crop.subjectId}{' '}
         <Link className="text-link" to={routeUrl('/crop/compare', { subjectType: crop.subjectType, subjectId: crop.subjectId })}>Compare this subject <ArrowRight size={15} /></Link></p>}
     </div>
@@ -302,6 +303,8 @@ function Detail() {
   const [terminal, setTerminal] = useState(false)
   const job = useResource<JobDetail>(id ? '/jobs/' + id : null, terminal ? 0 : 2000)
   const data = job.data
+  const result = data?.result
+  const inconclusiveScore = result?.kind === 'disease' && result.summary.outcome === 'inconclusive' ? result.summary.score : null
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const nav = useNavigate()
@@ -332,7 +335,11 @@ function Detail() {
         {data.result && <JobResult result={data.result} crop={data.cropInput} />}
       </section>
       <div className="detail-actions">
-        {data.modelVersion && <details><summary>Model version</summary><code>{data.modelVersion}</code></details>}
+        {(data.modelVersion || inconclusiveScore !== null) && <details>
+          <summary>{inconclusiveScore !== null ? 'Model details' : 'Model version'}</summary>
+          {inconclusiveScore !== null && <p>Top classifier score {(inconclusiveScore * 100).toFixed(1)}%. A diagnosis requires a validated match.</p>}
+          {data.modelVersion && <code>{data.modelVersion}</code>}
+        </details>}
         {data.status !== 'running' && <button className="button danger" disabled={busy} onClick={() => void mutate(true)}>Delete analysis</button>}
       </div>
     </>}

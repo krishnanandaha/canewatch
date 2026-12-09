@@ -136,6 +136,7 @@ video { width: 100%; background: #172620; border-radius: 12px; display: block; }
 .processing h2 { margin: 12px 0 5px; }
 .detail-actions { max-width: 900px; margin-top: 16px; }
 .detail-actions details { min-width: 0; color: var(--muted); font-size: .85rem; }
+.detail-actions details p { margin-block: 5px; }
 .detail-actions code { overflow-wrap: anywhere; }
 .observation-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(203px, 1fr)); gap: 9px; margin-top: 12px; }
 .observation { display: flex; align-items: center; gap: 8px; text-align: start; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--dark); padding: 6px; }
