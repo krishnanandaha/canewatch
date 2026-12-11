@@ -1,0 +1,24 @@
+{
+  "pipeline": "mobilenet-v3-leaf320-input224-v1",
+  "classOrder": [
+    "healthy",
+    "mosaic",
+    "red_rot",
+    "rust",
+    "yellow"
+  ],
+  "backboneRevision": "96f46a1c52932f27492dff66c72378eb99b443a7",
+  "plantRevision": "2de7a11800248ed1ebd48a170e28596a5380909f",
+  "weightsSha256": "dd336cf89206936176c0349eca2288a17776ec86bd60cfbdbfa5d1785f45ea25",
+  "temperature": 0.8999999761581421,
+  "thresholds": {
+    "healthy": 0.56,
+    "mosaic": 0.57,
+    "red_rot": 0.61,
+    "rust": 0.57,
+    "yellow": 0.52
+  },
+  "splitSha256": "fb8b71b932f07fc6eecef2d7cc2ea8ccc63653278dbf3a7f5cf747df75cfa180",
+  "metricsSha256": "661fe7d3cf5d383e269f0a783b1786941cb28703c9602a80b2d9448ee4ceda10",
+  "seed": 381
+}
