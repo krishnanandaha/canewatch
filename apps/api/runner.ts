@@ -75,16 +75,21 @@ function jobError(code: string, attempt: number, message?: string): JobError {
 
 export function killWorker(child: ChildProcess) {
   if (child.pid && child.exitCode === null && child.signalCode === null) {
-    try { process.kill(-child.pid, 'SIGKILL') }
+    try {
+      if (process.platform === 'win32') child.kill('SIGKILL')
+      else process.kill(-child.pid, 'SIGKILL')
+    }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error('Worker termination failed') }
   }
 }
 
 export function spawnWorker(argument: string, readInput = false) {
   const options = {
-    detached: true,
+    detached: process.platform !== 'win32',
+    windowsHide: true,
     env: {
       PATH: process.env.PATH, LANG: 'C.UTF-8', SUGARCANE_DATA_ROOT: dataRoot,
+      SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP,
       DISEASE_MODEL: diseaseModel,
       YOLO_CONFIG_DIR: join(dataRoot, 'yolo'), MPLCONFIGDIR: join(dataRoot, 'matplotlib'),
       OMP_NUM_THREADS: '3', OPENBLAS_NUM_THREADS: '1', PYTHONUNBUFFERED: '1',
