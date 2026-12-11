@@ -18,14 +18,6 @@ type SpeechWindow = Window & {
 }
 
 const locales = { en: 'en-IN', kn: 'kn-IN' }
-type LocalAudio = { controller: AbortController; audio?: HTMLAudioElement; url?: string }
-
-function releaseAudio(playback: LocalAudio) {
-  playback.controller.abort()
-  playback.audio?.pause()
-  if (playback.url) URL.revokeObjectURL(playback.url)
-}
-
 const recognitionErrors: Record<string, string> = {
   'not-allowed': 'Microphone access was denied. Allow it in your browser or type your question.',
   'service-not-allowed': 'Your browser blocked speech recognition. You can type your question.',
@@ -40,10 +32,8 @@ export function useVoiceSpeech() {
   const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition
   const mic = useRef<Recognition>(null)
   const voice = useRef<SpeechSynthesisUtterance>(null)
-  const localAudio = useRef<LocalAudio>(null)
   const [listening, setListening] = useState(false)
   const [speaking, setSpeaking] = useState(false)
-  const [preparing, setPreparing] = useState(false)
   const [notice, setNotice] = useState('')
   const synthesis = typeof window.speechSynthesis?.speak === 'function' && typeof SpeechSynthesisUtterance === 'function'
     ? window.speechSynthesis : undefined
@@ -52,11 +42,6 @@ export function useVoiceSpeech() {
     const current = mic.current
     mic.current = null
     current?.abort()
-    if (localAudio.current) {
-      const playback = localAudio.current
-      localAudio.current = null
-      releaseAudio(playback)
-    }
     if (voice.current) {
       voice.current = null
       synthesis?.cancel()
@@ -71,12 +56,6 @@ export function useVoiceSpeech() {
   }
 
   function stopSpeaking() {
-    if (localAudio.current) {
-      const playback = localAudio.current
-      localAudio.current = null
-      releaseAudio(playback)
-    }
-    setPreparing(false)
     if (voice.current) {
       voice.current = null
       synthesis?.cancel()
@@ -121,51 +100,18 @@ export function useVoiceSpeech() {
     }
   }
 
-  async function playKannada(text: string) {
-    const playback: LocalAudio = { controller: new AbortController() }
-    localAudio.current = playback
-    setPreparing(true)
-    function finish() {
-      if (localAudio.current !== playback) return false
-      stopSpeaking()
-      return true
-    }
-    try {
-      const response = await fetch('/api/voice-assistant/kannada-audio', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }), signal: playback.controller.signal,
-      })
-      if (!response.ok) {
-        const body = await response.json().catch(() => undefined)
-        throw new Error(body?.error?.message ?? 'Local Kannada audio is unavailable.')
-      }
-      const wav = await response.blob()
-      if (localAudio.current !== playback) return
-      playback.url = URL.createObjectURL(wav)
-      const audio = new Audio(playback.url)
-      playback.audio = audio
-      audio.onended = finish
-      await audio.play()
-      if (localAudio.current !== playback) return
-      setPreparing(false)
-      setSpeaking(true)
-    } catch (error) {
-      if (finish()) setNotice(error instanceof Error ? error.message : 'Kannada audio playback was unavailable.')
-    }
-  }
-
   function play(text: string, language: VoiceLanguage) {
     stopSpeaking()
     setNotice('')
-    if (language === 'kn') {
-      void playKannada(text)
-      return
-    }
     if (!synthesis) return
     const locale = locales[language]
     const voices = synthesis.getVoices()
     const preferred = voices.find(voice => voice.lang.toLowerCase() === locale.toLowerCase())
       ?? voices.find(voice => voice.lang.toLowerCase().split(/[-_]/)[0] === language)
+    if (!preferred && language === 'kn') {
+      setNotice('No Kannada voice is available on this device. You can read the Kannada reply below.')
+      return
+    }
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.lang = preferred?.lang ?? locale
     if (preferred) utterance.voice = preferred
@@ -187,7 +133,7 @@ export function useVoiceSpeech() {
   }
 
   return {
-    listening, speaking, preparing, notice, clearNotice: () => setNotice(''), microphoneAvailable: Boolean(Recognition),
+    listening, speaking, notice, clearNotice: () => setNotice(''), microphoneAvailable: Boolean(Recognition),
     synthesisAvailable: Boolean(synthesis), cancelListening, stopSpeaking, toggleMicrophone, play,
   }
 }

@@ -1,14 +1,11 @@
 import { Router } from 'express'
-import { z } from 'zod'
-import { voiceChatRequest, voiceReplyLimit, type VoiceChatResponse } from '../../../packages/contracts/voice-assistant.js'
+import { voiceChatRequest, type VoiceChatResponse } from '../../../packages/contracts/voice-assistant.js'
 import { ApiError } from '../errors.js'
 import { loadDetectionContext } from './context.js'
 import { createGeminiService } from './gemini.js'
-import { synthesizeKannada } from './kannada-tts.js'
 
 const windowMs = 60_000
 const requestsPerWindow = 8
-const ttsRequest = z.strictObject({ text: z.string().trim().min(1).max(voiceReplyLimit) })
 
 export function voiceAssistantRoutes({
   findContext = loadDetectionContext,
@@ -17,22 +14,6 @@ export function voiceAssistantRoutes({
   const router = Router()
   let recent: number[] = []
   let active = false
-
-  router.post('/kannada-audio', async (req, res) => {
-    const parsed = ttsRequest.safeParse(req.body)
-    if (!parsed.success) throw new ApiError(400, 'TTS_INVALID_REQUEST', 'Pass a reply within the character limit.')
-    const controller = new AbortController()
-    const abort = () => controller.abort()
-    res.once('close', abort)
-    try {
-      const wav = await synthesizeKannada(parsed.data.text, controller.signal)
-      if (!controller.signal.aborted) res.type('audio/wav').send(wav)
-    } catch (error) {
-      if (!controller.signal.aborted) throw error
-    } finally {
-      res.off('close', abort)
-    }
-  })
 
   router.post('/chat', async (req, res) => {
     const parsed = voiceChatRequest.safeParse(req.body)

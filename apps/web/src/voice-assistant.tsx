@@ -80,7 +80,7 @@ export function VoiceAssistant({ detectionId, resultTitle, request }: Props) {
       })
       if (pending.current !== controller) return
       setHistory(previous => [...previous, { question: text, reply: data.reply, language: data.language }].slice(-voiceHistoryLimit))
-      if (data.language === 'en') speech.play(data.reply, data.language)
+      speech.play(data.reply, data.language)
     } catch (cause) {
       if (pending.current !== controller) return
       setDraft(text)
@@ -96,7 +96,7 @@ export function VoiceAssistant({ detectionId, resultTitle, request }: Props) {
   }
 
   const status = asking ? 'Processing your question…' : speech.listening ? 'Listening…' :
-    speech.preparing ? 'Generating Kannada audio…' : speech.speaking ? 'Speaking…' : error || speech.notice ? 'Needs attention' : 'Ready'
+    speech.speaking ? 'Speaking…' : error || speech.notice ? 'Needs attention' : 'Ready'
 
   return <section className="voice-assistant" aria-labelledby={id + '-title'}>
     <div className="assistant-heading">
@@ -129,8 +129,7 @@ export function VoiceAssistant({ detectionId, resultTitle, request }: Props) {
           <p className="assistant-question" dir="auto">{question}</p>
           <div className="assistant-reply" lang={language}>
             <p>{reply}</p>
-            {(language === 'kn' || speech.synthesisAvailable) && <button type="button" className="button quiet" aria-label={`Play reply ${index + 1}`}
-              disabled={speech.preparing}
+            {speech.synthesisAvailable && <button type="button" className="button quiet" aria-label={`Play reply ${index + 1}`}
               onClick={() => { speech.cancelListening(); speech.play(reply, language) }}><Volume2 size={16} /> Play reply</button>}
           </div>
         </div>)}
@@ -148,7 +147,7 @@ export function VoiceAssistant({ detectionId, resultTitle, request }: Props) {
       {error && <p className="error-line" role="alert">{error}</p>}
       {speech.notice && <p className="notice" role="status">{speech.notice}</p>}
       {!speech.microphoneAvailable && <p className="assistant-help">Speech recognition is unavailable here. Type your question below.</p>}
-      {language === 'en' && !speech.synthesisAvailable && <p className="assistant-help">English replies are available as text on this browser.</p>}
+      {!speech.synthesisAvailable && <p className="assistant-help">Replies are available as text on this browser.</p>}
       <form className="assistant-compose" onSubmit={event => { event.preventDefault(); void send(draft) }}>
         <label className="assistant-label">
           Your question
@@ -168,7 +167,7 @@ export function VoiceAssistant({ detectionId, resultTitle, request }: Props) {
       <div className="assistant-actions">
         <p className="assistant-help">Gemini receives your questions and the saved leaf result details.</p>
         <div>
-          {(speech.speaking || speech.preparing) && <button type="button" className="button quiet" onClick={speech.stopSpeaking}><Square size={15} /> {speech.preparing ? 'Cancel audio' : 'Stop speaking'}</button>}
+          {speech.speaking && <button type="button" className="button quiet" onClick={speech.stopSpeaking}><Square size={15} /> Stop speaking</button>}
           <button type="button" className="button quiet" onClick={clearConversation}
             disabled={!history.length && !asking && !draft && !speech.listening}><Trash2 size={16} /> Clear conversation</button>
         </div>
