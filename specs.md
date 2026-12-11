@@ -1,6 +1,6 @@
 # Smart Sugarcane Monitoring System — implementation specification
 
-**Status:** MVP implementation specification, revision 0.9. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.\
+**Status:** MVP implementation specification, revision 0.10. See §3 for confirmed choices and §8 for selected Hugging Face checkpoints and release checks.\
 **Canonical repository location:** `/specs.md` at the repository root.
 
 ## 1. Instructions for every implementation session
@@ -255,7 +255,7 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 
 ## 10. Development, deployment and verification
 
-- Provide a documented localhost startup command using Compose for MongoDB and persistent data, plus reproducible commands for dependency installation, pretrained model setup, development, evaluation, tests and production build. Pin dependencies and model artifacts. Keep secrets, binary weights and uploaded data out of version control.
+- Provide a documented localhost startup command using Compose for MongoDB and persistent data, plus reproducible commands for dependency installation, pretrained model setup, development, evaluation, tests and production build. Pin dependencies and model artifacts. Keep secrets, input datasets and uploaded data out of version control. The approved local checkout includes checksum-verified leaf and classifier weights with attribution. The setup script retrieves the pinned elephant checkpoint from its official GitHub release.
 - Example configuration names are `MONGODB_URI`, `DATA_ROOT`, `AI_PYTHON_BIN`, `PLANT_DETECTOR_MANIFEST`, `ELEPHANT_MODEL_MANIFEST`, `DISEASE_MODEL_MANIFEST` and `API_PORT`. Document each limit, timeout, model path and expected readiness result. Starting without model artifacts keeps the dashboard and previous records accessible. Each upload flow displays its own readiness; a missing classifier leaves crop uploads available when the plant detector is ready.
 - Log request ID, job ID, kind, attempt, duration, error code and model version. Exclude uploaded contents. Track queue depth and failed jobs through logs or local diagnostics. Use bounded decompression, process timeouts, request limits and restrictive local storage permissions.
 - Use generated image fixtures for deterministic preprocessing and schema checks and licensed or user-authorized photos and videos for model integration and manual verification. Record source and expected behavior for each real fixture.
@@ -288,3 +288,4 @@ The user approved training on the supplied five-class sugarcane photo dataset wi
 - **0.7** — Replaced new elephant video uploads with phone-camera monitoring, audible alarms and live alerts. Retained the recorded-video archive. Updated §§2–10.
 - **0.8** — Added an explicit DroidCam window-sharing fallback for virtual webcam preview failures in §5.
 - **0.9** — Warmed live inference, reduced sampling delay and preserved alarms when the browser blocks audio. Updated §5.
+- **0.10** — Approved bundling the leaf and classifier checkpoints for GitHub clones. Documented checksum verification and the official GitHub download for YOLO11s in §10.

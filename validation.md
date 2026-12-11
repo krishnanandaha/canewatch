@@ -103,4 +103,4 @@ node work/edge-checks.mjs
 node work/restart-checks.mjs
 ```
 
-The last three commands used session-local verification scripts and private fixtures under `work/`. The setup, probe and evaluation commands are available in the checkout. Model weights, input archives, uploads and generated artifacts are ignored by Git.
+The last three commands used session-local verification scripts and private fixtures under `work/`. The setup, probe and evaluation commands are available in the checkout. Git tracks the documented checkout checkpoints and ignores input archives, uploads and generated artifacts. [Model distribution](models/README.md)

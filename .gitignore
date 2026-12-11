@@ -7,7 +7,26 @@ attachments/
 library-files/
 scratch/
 shared/
+generated_images/
 *.zip
 *.pyc
 __pycache__/
 .env
+.env.*
+!.env.example
+
+# Track only the documented checkpoint files in the local runtime bundle.
+models/*
+!models/README.md
+!models/APACHE-2.0.txt
+!models/backbone/
+!models/disease/
+!models/plant/
+!models/tuned/
+models/*/*
+!models/backbone/model.safetensors
+!models/disease/config.json
+!models/disease/model.safetensors
+!models/plant/best.pt
+!models/tuned/head.safetensors
+!models/tuned/manifest.json

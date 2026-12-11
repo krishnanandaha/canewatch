@@ -4,17 +4,63 @@ A single-user sugarcane monitoring app. Upload a leaf photo to locate the region
 
 ## Run locally
 
-Use Node.js 22.12 or later, Python 3.12, uv, and Docker Compose. The AI setup below uses CPU builds on Linux.
+Clone the repository to get the frontend, API, trained five-label classifier, pretrained leaf checkpoints and the original ConvNeXt classifier. The setup command verifies the required model files and downloads the pinned YOLO11s checkpoint from Ultralytics' GitHub release. [Model files and licenses](models/README.md)
+
+### Windows with PowerShell
+
+Install Git, Node.js 22.12 or later, 64-bit Python 3.12, MongoDB Community Server 8.0 and MongoDB Shell. Make `mongod` and `mongosh` available on your PATH. [MongoDB Windows installation](https://www.mongodb.com/docs/manual/tutorial/install-mongodb-on-windows/)
+
+Run the one-time setup in PowerShell.
+
+```powershell
+git clone https://github.com/krishnanandaha/canewatch.git
+cd canewatch
+npm.cmd ci
+py -3.12 -m venv .venv
+$py = ".\.venv\Scripts\python.exe"
+& $py -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu torchvision==0.23.0+cpu
+& $py -m pip install -r workers/ai/requirements.txt
+& $py .\workers\ai\setup_models.py --profile tuned
+npm.cmd run build
+```
+
+In another PowerShell window, start MongoDB on port 27018 and keep that window open.
+
+```powershell
+$db = "$env:LOCALAPPDATA\CaneWatch\mongo"
+New-Item -ItemType Directory -Force $db | Out-Null
+mongod --dbpath "$db" --bind_ip 127.0.0.1 --port 27018 --replSet rs0
+```
+
+In the repo's PowerShell window, initialize the replica set once for that database directory.
+
+```powershell
+mongosh "mongodb://127.0.0.1:27018/?directConnection=true" --eval "rs.initiate({_id:'rs0',members:[{_id:0,host:'127.0.0.1:27018'}]})"
+```
+
+Start the app from the same window. Repeat these settings and the MongoDB start command on later runs.
+
+```powershell
+$env:MONGODB_URI = "mongodb://127.0.0.1:27018/sugarcane?replicaSet=rs0"
+$env:AI_PYTHON_BIN = (Resolve-Path ".\.venv\Scripts\python.exe").Path
+$env:DISEASE_MODEL = "tuned"
+$env:ENABLED_DISEASE_LABELS = "healthy,red_rot,rust,yellow,mosaic"
+npm.cmd start
+```
+
+### Linux with Compose
+
+Use Node.js 22.12 or later, Python 3.12, uv and Docker Compose.
 
 ```sh
 npm ci
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python --index https://download.pytorch.org/whl/cpu torch==2.8.0+cpu torchvision==0.23.0+cpu
 uv pip install --python .venv/bin/python -r workers/ai/requirements.txt
-.venv/bin/python workers/ai/setup_models.py
+.venv/bin/python workers/ai/setup_models.py --profile tuned
 docker compose up -d --wait
 npm run build
-npm start
+DISEASE_MODEL=tuned ENABLED_DISEASE_LABELS=healthy,red_rot,rust,yellow,mosaic npm start
 ```
 
 Open `http://127.0.0.1:3000/`. For frontend development, run `npm run dev` alongside the API and open the URL Vite prints. Production builds serve the UI and API on the same origin. The API and MongoDB bind to loopback by default. The authenticated Codex Cloud preview uses `API_HOST=0.0.0.0` and port 3000.

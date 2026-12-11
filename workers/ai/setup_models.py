@@ -1,10 +1,12 @@
 """Fetch only the configured immutable artifacts, then atomically install them."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
 import shutil
 import tempfile
+import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,10 +33,18 @@ def download(item):
         path = target / filename
         if verified(path, digest):
             continue
+        original = f"{base}/{filename}?download=true"
+        source_url = pin.get("githubFiles", {}).get(filename, original)
         with tempfile.NamedTemporaryFile(dir=target, delete=False) as temporary:
             partial = Path(temporary.name)
             try:
-                with urllib.request.urlopen(f"{base}/{filename}?download=true", timeout=90) as source:
+                try:
+                    source = urllib.request.urlopen(source_url, timeout=90)
+                except (urllib.error.URLError, TimeoutError):
+                    if source_url == original:
+                        raise
+                    source = urllib.request.urlopen(original, timeout=90)
+                with source:
                     shutil.copyfileobj(source, temporary)
                 temporary.close()
                 if not verified(partial, digest):
@@ -46,5 +56,10 @@ def download(item):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=("all", "tuned"), default="all",
+                        help="Choose all pretrained models or only the ones used with the bundled tuned head.")
+    profile = parser.parse_args().profile
+    artifacts = PINS.items() if profile == "all" else ((name, PINS[name]) for name in ("plant", "elephant", "backbone"))
     with ThreadPoolExecutor(max_workers=3) as pool:
-        list(pool.map(download, PINS.items()))
+        list(pool.map(download, artifacts))
