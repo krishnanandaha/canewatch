@@ -2,9 +2,10 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import multer from 'multer'
 import mongoose, { Types } from 'mongoose'
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
+import { loadEnvFile } from 'node:process'
 import { z } from 'zod'
 import { cropSchema, idSchema, kinds, kindSchema, statusSchema, type Health,
   type JobDetail, type JobSummary, type Kind, type Observation, type Result } from '../../packages/contracts/index.js'
@@ -13,6 +14,9 @@ import { enabledDiseaseLabels, modelReadiness, probeModels, startRunner, stopRun
 import { assetPath, classifyFile, initStorage, promote, staging } from './storage.js'
 import { ApiError } from './errors.js'
 import { liveCamera, prewarmLiveCamera, stopLiveCamera } from './live-camera.js'
+import { voiceAssistantRoutes } from './voice-assistant/routes.js'
+
+if (existsSync('.env')) loadEnvFile()
 
 const app = express()
 const api = express.Router()
@@ -51,6 +55,7 @@ api.use((_req, _res, next) => {
   next(databaseReady && storageReady ? undefined : new ApiError(503, 'DEPENDENCY_UNAVAILABLE', 'Local storage or database is unavailable.'))
 })
 api.use('/intrusion/live', liveCamera)
+api.use('/voice-assistant', voiceAssistantRoutes())
 
 function jobSummary(job: JobRecord, displayName: string): JobSummary {
   return { id: job._id.toHexString(), kind: job.kind, status: job.status, displayName,
@@ -291,7 +296,8 @@ api.use((cause: unknown, _req: Request, res: Response, next: NextFunction) => {
   if (error.status === 500) console.error(JSON.stringify({ event: 'request_error', requestId: res.locals.requestId, detail: (cause as Error).name }))
   res.status(error.status).json({ error: { code: error.code, message: error.message, details: null, requestId: res.locals.requestId } })
 })
-app.use('/api/v1', api)
+// Let the voice endpoint use the same body limits, origin checks, and error handling as v1.
+app.use(['/api/v1', /^\/api(?=\/voice-assistant(?:\/|$))/], api)
 app.use('/api', (_req, res) => res.sendStatus(404))
 const web = resolve('dist')
 app.use(express.static(web))

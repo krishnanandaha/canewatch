@@ -1,5 +1,11 @@
 # MVP validation and handoff
 
+## Leaf voice assistant
+
+`npm run test:voice-assistant` covers request limits, saved-result validation, Gemini SDK prompt construction and request errors using mocks. The browser check submitted fresh Red Rot and Healthy photos to the real classifier in a separate test database. It then verified that the assistant used the corresponding records, carried forward follow-ups, switched between English and Kannada, played and stopped simulated speech, and fell back to typed questions after denied permissions or unavailable speech features. The mocked free-quota response preserved the question for retry.
+
+Live Gemini responses and physical device speech support require a Free-tier key and a microphone and speaker check. Automated tests used no Gemini quota.
+
 ## Live elephant camera
 
 Headless Chromium used the supplied elephant clip and the licensed cattle clip as camera inputs at a mobile viewport. The positive stream displayed the feed and an elephant outline, played one alarm for repeated positive frames, and persisted an acknowledgeable alert. The cattle stream produced no alarm or alert. Test sound, stopping the stream and releasing the camera passed. Physical phone camera and speaker behavior remain unverified.

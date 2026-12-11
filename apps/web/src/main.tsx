@@ -6,6 +6,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, Bell, Camera, Check, ChevronRig
 import { diseaseNames, kinds, type Alert, type Health, type JobDetail, type JobSummary, type Kind,
   type Observation, type Page, type PlantRegion, type Result } from '../../../packages/contracts/index'
 import { LiveCamera } from './live-camera'
+import { VoiceAssistant } from './voice-assistant'
 import './style.css'
 
 const paths = {
@@ -299,7 +300,7 @@ function VideoResult({ result }: { result: Extract<Result, { kind: 'intrusion' }
     <p><a className="text-link" href={media(detail.annotatedAssetId)} download="annotated.mp4"><ArrowDownToLine size={16} /> Download annotated MP4</a></p>
   </>
 }
-function JobResult({ result, crop }: { result: Result; crop: JobDetail['cropInput'] }) {
+function JobResult({ result, crop, jobId }: { result: Result; crop: JobDetail['cropInput']; jobId: string }) {
   if (result.kind === 'intrusion') return <VideoResult result={result} />
   const detail = result.summary
   const title = result.kind === 'crop' ? result.summary.outcome === 'detected' ? 'Sugarcane region found' : 'Inconclusive' :
@@ -316,6 +317,7 @@ function JobResult({ result, crop }: { result: Result; crop: JobDetail['cropInpu
       {crop && <p>{calendarDate(crop.captureDate)} · {crop.subjectType === 'field' ? 'Field' : 'Plant'} {crop.subjectId}{' '}
         <Link className="text-link" to={routeUrl('/crop/compare', { subjectType: crop.subjectType, subjectId: crop.subjectId })}>Compare this subject <ArrowRight size={15} /></Link></p>}
     </div>
+    {result.kind === 'disease' && <VoiceAssistant key={jobId + result.createdAt} detectionId={jobId} resultTitle={title} request={request} />}
     <Photo id={detail.previewAssetId} region={detail.plantRegion} alt="Analyzed sugarcane photo" />
   </>
 }
@@ -353,7 +355,7 @@ function Detail() {
         </div>}
         {data.status === 'failed' && <div className="result-description"><h2>Analysis failed</h2><p>{data.error?.message}</p>
           {data.error?.retryable && <button className="button primary" disabled={busy} onClick={() => void mutate(false)}>Retry analysis <ArrowRight size={16} /></button>}</div>}
-        {data.result && <JobResult result={data.result} crop={data.cropInput} />}
+        {data.result && <JobResult result={data.result} crop={data.cropInput} jobId={data.id} />}
       </section>
       <div className="detail-actions">
         {(data.modelVersion || inconclusiveScore !== null) && <details>

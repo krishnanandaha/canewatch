@@ -33,6 +33,16 @@ Photo uploads accept JPEG and PNG up to 10 MiB and 20 decoded megapixels. A sing
 
 `GET /api/v1/health` reports local infrastructure and per-workflow readiness. If a checkpoint is missing, run model setup and restart the process. Archived recorded-video results remain available in History.
 
+## Leaf voice assistant
+
+Open a completed leaf diagnosis and choose **Ask a question**. Choose English or Kannada, then type a question or click the microphone and speak. The reply appears as text and plays aloud when the browser supplies a suitable voice. Follow-up questions use the same saved diagnosis and up to three recent exchanges. **Clear conversation** resets the chat.
+
+1. Create a Gemini API key in a Google AI Studio Free-tier project with billing disabled. [Google AI Studio API keys](https://aistudio.google.com/apikey)
+2. Copy `.env.example` to `.env` in the repository root. Set `GEMINI_API_KEY` there or in the server environment. The backend defaults to `GEMINI_MODEL=gemini-3.1-flash-lite` and also accepts `gemini-3.5-flash-lite`. Google lists standard text input and output for both on the free tier. [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing)
+3. Run `npm ci`, `npm run build` and restart the CaneWatch server using the usual launch settings. Run the automated request and provider tests with `npm run test:voice-assistant`.
+
+The Gemini request sends the question, a short history, and the diagnosis fields read from the saved result. Photos and microphone recordings stay out of Gemini requests. The browser's speech recognizer may use a separate online service. Microphone access requires HTTPS or localhost. If Kannada recognition or voices are unavailable, type and read replies in Kannada.
+
 ## Live elephant camera
 
 Open **Live camera** on your phone over the HTTPS preview. Tap **Start monitoring**, allow camera access and use **Test sound** to check the phone's media volume. The page shows the feed, outlines detected elephants and plays one alarm per sighting. Playback retries after audio interruptions. If the browser still blocks playback, **Test sound** plays the pending alarms. Keep the page visible while monitoring. **Stop monitoring** releases the camera.
